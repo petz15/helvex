@@ -8,13 +8,13 @@ description: Run one autonomous Helvex task end to end - read the GitHub issue o
 Argument: an issue number (`#123`) or a task prompt. One task per run.
 
 1. **Read the task.** Issue: `gh issue view <n>`. It needs goal, acceptance criteria and scope; if one is missing or ambiguous, comment the question on the issue and stop.
-2. **Branch.** `git switch -c agent/<issue-number>-<short-slug>` from an up-to-date `main` (`git fetch origin && git switch -c agent/... origin/main`). Never work on `main` or `prod_init`.
+2. **Branch.** From an up-to-date `prod_init`, the trunk (`main` is stale): `git fetch origin && git switch -c agent/<issue-number>-<short-slug> origin/prod_init`. Never commit to `main` or `prod_init` directly.
 3. **Baseline.** `python -m pytest -q` and `python -m ruff check app/`. Record the pass count. If the baseline is red, stop and report it; don't fix unrelated failures.
 4. **Locate.** CodeGraph (`codegraph_explore`) if available, otherwise arc42 §5.x → ARCHITECTURE.md. Read the folder CLAUDE.md of every area you touch. Use `/new-job-type` or `/new-migration` when they apply.
 5. **Implement** within the issue's scope and the root CLAUDE.md rules. Stay under ~500 changed lines including docs.
 6. **Definition of done.** pytest, ruff, and frontend `tsc`/lint/build if `frontend/` changed. The Stop hook enforces this.
 7. **Docs.** Update ARCHITECTURE.md / arc42 §5.x for what changed, briefly.
-8. **Commit and PR.** Commit messages are plain (no `[deploy-*]`). `git push -u origin agent/...`, then `gh pr create --fill` and complete the "Agent report" section of the PR template. Link the issue with `Closes #<n>`. Touched a protected path (migrations, billing, auth, job claim/worker, infra, .github)? Say so at the top of the PR; a human adds `needs-human`.
+8. **Commit and PR.** Commit messages are plain (no `[deploy-*]`). `git push -u origin agent/...`, then `gh pr create --base prod_init --fill` and complete the "Agent report" section of the PR template. Link the issue with `Closes #<n>`. Touched a protected path (migrations, billing, auth, job claim/worker, infra, .github)? Say so at the top of the PR; a human adds `needs-human`.
 9. **Stop.** Never merge, never deploy, never start a second task.
 
 ## When stuck

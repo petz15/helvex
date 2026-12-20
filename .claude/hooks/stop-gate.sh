@@ -20,7 +20,7 @@ fail() { echo "Definition of done not met on $branch: $1" >&2; echo "$2" | tail 
 out=$("$py" -m ruff check app/ 2>&1) || fail "ruff check app/ failed" "$out"
 out=$("$py" -m pytest -x -q -p no:cacheprovider 2>&1) || fail "pytest failed" "$out"
 
-base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
+base=$(git merge-base HEAD origin/prod_init 2>/dev/null || echo HEAD)
 if git diff --name-only "$base" -- frontend/ | grep -q . || git status --porcelain -- frontend/ | grep -q .; then
   out=$(cd frontend && npm run lint 2>&1) || fail "frontend lint failed" "$out"
 fi
