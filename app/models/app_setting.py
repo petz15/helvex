@@ -1,3 +1,5 @@
+"""ORM model for app_settings: platform-wide key/value settings (scoring weights, prompts, feature flags)."""
+
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy import String, Text
 

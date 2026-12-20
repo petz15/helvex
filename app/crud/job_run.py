@@ -1,3 +1,7 @@
+"""Job queue persistence (job_runs, job_run_events): create, dedup lookup, atomic claim_next_job, heartbeat, flags,
+progress, events, recovery.
+"""
+
 import json
 from datetime import datetime, timezone
 from typing import Any

@@ -1,3 +1,5 @@
+"""Pydantic DTOs for companies: create/update/read, paginated list, Zefix and Google search results."""
+
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator

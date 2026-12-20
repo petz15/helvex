@@ -41,3 +41,6 @@ terraform.tfvars
 evaluate/
 scored_de.csv
 scored_known.csv
+
+# Personal Claude Code settings (machine-specific permissions/paths)
+.claude/settings.local.json

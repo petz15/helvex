@@ -1,3 +1,5 @@
+"""ORM model for boilerplate_candidates: auto-discovered boilerplate phrases awaiting review or promotion."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, func

@@ -1,3 +1,5 @@
+"""ORM model for shab_old_uid_misses: pre-2011 register numbers from SHAB that could not be mapped to a UID."""
+
 from datetime import datetime
 
 from sqlalchemy import DateTime, Integer, String, func

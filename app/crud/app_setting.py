@@ -1,3 +1,7 @@
+"""Platform settings (app_settings) and per-org overrides (org_settings), with effective-value resolution and default
+seeding.
+"""
+
 from sqlalchemy.orm import Session
 
 from app.models.app_setting import AppSetting

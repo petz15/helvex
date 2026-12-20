@@ -2,8 +2,14 @@
 
 > Internal documentation for bug fixing and onboarding.
 > **Stack:** FastAPI · PostgreSQL · K3s/Hetzner · Helm · Terraform · Next.js
-> **Repo:** `helvex` (product name: Firmiq)
+> **Repo:** `helvex`
 > **Note:** Last updated June 2026. Redis and RQ mode have been fully removed; the job worker is thread-only.
+> **Reviewing?** Start with [docs/REVIEW_GUIDE.md](docs/REVIEW_GUIDE.md): reading order, invariants, known debt.
+> **Top-down overview (arc42 + C4):** [docs/arc42/](docs/arc42/README.md): context, containers, runtime flows,
+> deployment, decisions, risks. This file stays the detailed bug-fixing reference.
+> **Generated views:** open [docs/architecture/index.html](docs/architecture/index.html), an interactive map of layers,
+> module imports, hotspots, job → pod wiring, API ↔ frontend routes and the ERD, with ranked findings. See the
+> [README](docs/architecture/README.md). Regenerate with `python scripts/gen_arch_docs.py`.
 
 ---
 
@@ -16,21 +22,26 @@
 5. [Authentication & Security](#5-authentication--security)
 6. [Background Job System](#6-background-job-system)
 7. [External Integrations](#7-external-integrations)
-8. [Scoring & Classification Logic](#8-scoring-logic)
-   - [Scoring Logic](#scoring-logic)
-   - [Classification Pipelines](#classification-pipelines-clustering-keywords-noga)
-9. [Frontend](#9-frontend)
-10. [Configuration & Environment](#10-configuration--environment)
-11. [Docker Build](#11-docker-build) — image types, ml-base split, Dockerfiles
-12. [CI/CD Pipelines](#12-cicd-pipelines) — parallel build graph, deploy modes
-13. [Kubernetes / Helm](#13-kubernetes--helm)
-14. [Terraform / Hetzner](#14-terraform--hetzner)
-15. [Local Development](#15-local-development)
-16. [Web Crawler Pipeline](#16-web-crawler-pipeline)
-17. [Activity Log](#17-activity-log)
-18. [Common Bug-Fixing Cheatsheet](#18-common-bug-fixing-cheatsheet)
-19. [Background Job System — Design Evolution](#19-background-job-system--design-evolution)
-22. [Security Hardening Pass (Jun 2026)](#22-security-hardening-pass-jun-2026)
+8. [Scoring Logic](#8-scoring-logic)
+9. [Credit System & Monetization](#9-credit-system--monetization)
+10. [Frontend](#10-frontend)
+11. [Configuration & Secrets](#11-configuration--secrets)
+12. [Docker Build](#12-docker-build)
+13. [CI/CD Pipelines](#13-cicd-pipelines)
+14. [Kubernetes / Helm](#14-kubernetes--helm)
+15. [Terraform / Hetzner](#15-terraform--hetzner)
+16. [Local Development](#16-local-development)
+17. [Web Crawler Pipeline](#17-web-crawler-pipeline)
+18. [Activity Log](#18-activity-log)
+19. [Company Detail Page (Frontend)](#19-company-detail-page-frontend)
+20. [Guided Search Wizard (Frontend)](#20-guided-search-wizard-frontend)
+21. [Common Bug-Fixing Cheatsheet](#21-common-bug-fixing-cheatsheet)
+22. [ML Pipeline Improvements](#22-ml-pipeline-improvements)
+23. [SOGC Person & Auditor Graph](#23-sogc-person--auditor-graph)
+24. [SIMAP Public Procurement Import](#24-simap-public-procurement-import)
+25. [Security Hardening Pass](#25-security-hardening-pass)
+
+Incident write-ups and the job-system design history: [docs/history/architecture-changelog.md](docs/history/architecture-changelog.md).
 
 ---
 
@@ -220,7 +231,6 @@ HTML routes (browser, in `main.py`):
 | GET  | `/api/v1/companies/{id}` | Single company |
 | PATCH| `/api/v1/companies/{id}` | Update company fields |
 | DELETE| `/api/v1/companies/{id}` | Delete company |
-| GET  | `/api/v1/companies/export.csv` | Streaming CSV export (capped at 10 k rows) |
 
 #### Jobs — `app/api/routes/jobs.py`
 
@@ -243,7 +253,6 @@ HTML routes (browser, in `main.py`):
 | POST | `/api/v1/jobs/enqueue/claude-classify` | Enqueue Claude classification |
 | POST | `/api/v1/jobs/enqueue/csv-export` | Enqueue unlimited async CSV export (max 1 active per user) |
 | GET  | `/api/v1/jobs/csv-export/status` | Latest export status + presigned S3 download URL for current user |
-| POST | `/api/v1/scoring/repair-is-current` | Enqueue `repair_is_current` job — recomputes `is_current` on all existing `sogc_person_appearances` in-place |
 
 #### Views — `app/api/routes/views.py`
 
@@ -782,7 +791,6 @@ never blocked.
 | Route | Limit | Window |
 |---|---|---|---|
 | `POST /jobs/enqueue/csv-export` | 5 calls | 10 min |
-| `GET /companies/export.csv` | 5 calls | 10 min |
 | `POST /scoring/claude` | 20 calls | 10 min |
 | `GET /companies/{id}/google-search` | 30 calls | 10 min |
 | `POST /scoring/claude-preview` | 3 calls | 24 h (calendar day per org) |
@@ -798,7 +806,8 @@ in `app/services/jobs/rate_limit.py` is the centralized function; routes call it
 
 ### Credit deduction — CSV export
 
-`POST /jobs/enqueue/csv-export` and `GET /companies/export.csv` now deduct credits
+`POST /jobs/enqueue/csv-export` (the only export entry point; the old `GET /companies/export.csv` was removed
+2026-10-18, see arc42 §11 R14) deducts credits
 **before** enqueuing using `bulk_export_basic` (6,000 credits per 10k row unit).
 The tier row cap is rounded up to the nearest 10k unit to get a deterministic cost.
 
@@ -948,12 +957,10 @@ The worker checks `cancel_requested` / `pause_requested` **between companies** (
 | `tfidf_cluster` | `n_clusters`, `limit` | TF-IDF K-Means on purpose text | ✓ Uses org-effective scoring config |
 | `recalculate_scores` | `limit`, `refresh_zefix` | Recompute combined/flex/ai scores for companies | ✓ Uses org-effective config & API key |
 | `claude_classify` | `limit`, `system_prompt` | Claude Haiku scoring + categorization | ✓ Validated in preflight; uses org-effective API key |
-| `csv_export` | dashboard filter params | Unlimited paginated CSV written to S3 (`helvex-exports/{user_id}/export.csv`); stored 7 days | ✓ Per-user; max 1 active at a time |
+| `csv_export` | every company-list filter (`CSVExportBody`) | Paginated CSV capped at the org's tier limit, written to S3 (`helvex-exports/{user_id}/export.csv`); 7-day download link | ✓ Per-user; max 1 active at a time |
 | `saved_view_alerts` | — | Sweep all orgs' alert-enabled saved views; email owner if new companies match since last check | ✓ One active per org; `ONE_PER_ORG` set |
 | `sogc_preprocess` | `mode`, `batch_size`, `uids` | Explode `sogc_pub` blobs into `sogc_publications` + `sogc_changes` rows; see §SOGC Preprocessing | — |
-| `repair_is_current` | `batch_size` | Recompute `is_current` flag for all existing `sogc_person_appearances` rows; fixes historical data before the temporal-ordering bug was corrected | — |
 | `shab_archive` | `start_page`, `end_page`, `page_size`, `request_delay`, `pdf_delay` | Fetch shab.ch archive, download PDFs, upsert `sogc_publications` + `sogc_changes`; resume via page cursor | ONE_PER_ORG |
-| `link_sogc_stubs` | `batch_size` | Back-fill `company_id` on existing `sogc_publications` + `sogc_person_appearances` rows; creates `shab_stub` Company rows for unknown UIDs — no API calls | — |
 | `web_crawl_content` | `max_pages`, `max_depth`, `batch_size`, `canton`, `order_by`, `limit`, `crawl_concurrency`, `rerun` | Phase B — breadth-first crawl of the whole website for identity-confirmed companies; claims `crawl_phase='content'`. Auto-enqueued by `web_extract`. See §Two-phase crawling | — |
 | `web_crawl_http` | …plus `instances` | `instances` is an **enqueue-time** param, not a handler param: the route turns it into N job rows. `None` ⇒ one per `CRAWLER_HTTP_SLOTS`. See §Multi-pod crawl fan-out | — |
 
@@ -1047,27 +1054,9 @@ cancellation checkpoint. Regression test:
 (`tests/test_collection_batch.py`) — shrinks `_BATCH_LOAD_CHUNK` to 3 and proves
 all 10 test companies get reached, not just the first chunk.
 
-#### Cancelling `web_search_batch` with `concurrency > 1` used to hang (2026-07-29)
+#### Cancelling `web_search_batch` with `concurrency > 1` used to hang
 
-Reported symptom: stopping a Serper/ScrapingDog batch job left it stuck — job
-stayed "running", no new progress, never flipped to "cancelled". Root cause in
-`run_batch_collect`'s concurrent branch (`use_concurrent = concurrency > 1`):
-`futures = {pool.submit(...): c for c in companies}` submits the *entire*
-chunk (up to `_BATCH_LOAD_CHUNK = 1000` companies) to the `ThreadPoolExecutor`
-up front. Cancellation is detected via the throttled `_maybe_progress` →
-`progress_cb` → `ctx.assert_not_cancelled()`, which raises `JobCancelledError`
-straight out of the `for future in as_completed(futures)` loop. Exiting the
-`with ThreadPoolExecutor(...)` block on that exception still runs the default
-`__exit__`, i.e. `pool.shutdown(wait=True)` — which blocks until *every*
-already-submitted future finishes, not just the in-flight one(s). With
-`concurrency=1` that means every remaining company in the chunk still gets its
-Serper call run, one at a time, before the exception can propagate — looking
-exactly like a hang from the outside. The circuit-breaker path already avoided
-this (`for f in futures: f.cancel()` before breaking); the
-cancellation-via-exception path never got the same treatment. Fixed: the
-`as_completed` loop is now wrapped in `try/except BaseException` that cancels
-every not-yet-started future before re-raising, so shutdown only has to wait
-for the currently-running task(s).
+> Moved to [docs/history/architecture-changelog.md](docs/history/architecture-changelog.md#cancelling-web_search_batch-with-concurrency--1-used-to-hang-2026-07-29).
 
 #### `enrich_company_website` no longer swallows provider failures
 
@@ -1295,18 +1284,6 @@ Pre-2014 companies carry an **old cantonal Handelsregister number** (e.g. `CH-03
 - **Real throughput:** a clean isolated `search_by_old_uid()` call is ~5s (3.5s deliberate `_INTER_CALL_DELAY` + ~1.5s real SOAP round-trip) — close to the documented ~17/min. If the job is running noticeably slower than that in practice, the extra time isn't the SOAP call; the remaining suspect is the local `old_uids &&` overlap check that runs before every API fallback (DB-side latency/contention, not API latency).
 - **Job type:** `resolve_shab_old_uids` | **Endpoint:** `POST /api/v1/jobs/collection/resolve-shab-old-uids` (superadmin). Params: `batch_size`, `max_lookups` (caps reverse-Search calls per run; rate ~17/min). Resumable — linked rows drop out of the `company_uid IS NULL` set; refuses to run while `uid_import`/`uid_detail` are active (shared SOAP limit). **Frontend:** Collection page → "Resolve SHAB old-UID publications (reverse UID Search)" section.
 
-### Backfill SHAB Old-UID Extraction — `backfill_shab_old_uid_extraction` in `app/services/registry/shab_archive_import.py`
-
-Targeted, SOAP-free repair pass — **not** a full historical re-import. Some publications were imported by an older/buggier extraction pass (or hit a transient PDF-parse failure) and ended up with neither `extracted_uid` nor `extracted_old_uid`/`ch_number` in `raw_json` at all. Those rows are invisible to `resolve_shab_old_uids` — there's nothing in them to look up — so they sit unresolved regardless of how well the reverse UID Search works.
-
-- **Pass 1 (scan):** Python-side `raw_json` parse over `company_uid IS NULL AND raw_json IS NOT NULL` (same pattern as `resolve_shab_old_uids` — `raw_json` is plain `TEXT`, no JSON index), keyset-paginated by `id`. Rows already stamped `old_uid_backfill_checked_at` (a prior run's confirmed-empty result) are skipped. Candidates are split by `source`: Mode B (`shab_archive`, has `archive_id`) vs Mode A (`shab_old_pdf`, has `pub_date`).
-- **Pass 2 (Mode B):** one `fetch_pdf_bytes(archive_id)` per affected row, concurrent (`pdf_workers`, same pattern as `_prefetch_pdfs_for_page`) — no archive pagination needed since `archive_id` is already in `raw_json`.
-- **Pass 3 (Mode A):** one `fetch_daily_pdf_bytes(day)` per **distinct** affected `pub_date` (entries on the same day share one PDF — far cheaper than one fetch per row), re-parsed via `parse_bulk_hr_entries()` and matched back to rows by `pub_number`. Falls back to `extract_old_uid_from_text()` on the entry's own text if the delimiter-based `ch_number` still comes back empty.
-- **On recovery:** updates `raw_json` with the new identifier(s) and immediately attempts local resolution via `_resolve_company_for_shab()` (free — no SOAP call); a register lookup for numbers still unmatched locally is left to `resolve_shab_old_uids`'s next run. On confirmed still-empty, stamps `old_uid_backfill_checked_at` so a re-run doesn't re-fetch the same dead PDF indefinitely.
-- **Job type:** `backfill_shab_old_uid_extraction` | **Endpoint:** `POST /api/v1/jobs/collection/backfill-shab-old-uid-extraction` (superadmin). Params: `batch_size`, `pdf_workers`, `request_delay` (Mode A day-to-day sleep). Not rate-limited by the UID SOAP API — safe to run alongside `uid_import`/`uid_detail`/`resolve_shab_old_uids`. **Frontend:** Collection page → "Backfill SHAB old-UID text extraction" section.
-- **No `resume_from`** — this function doesn't accept one, unlike most other jobs in this file. It's self-resuming by construction instead: Pass 1's filters (`old_uid_backfill_checked_at` stamp, already-has-an-identifier check) mean a full rescan from `id=0` naturally skips everything a prior run already resolved or gave up on, so re-running from scratch is cheap and idempotent, not wasteful in itself.
-- **Mode B chunk size bug (fixed):** was `max(pdf_workers * 5, batch_size)` — dominated by `batch_size` (500 by default) since that's always ≥ `pdf_workers*5`. Job cancellation/pause is cooperative: `abort_cb()` (→ `ctx.assert_not_cancelled`, which raises `JobPausedError` when a deploy calls `job_worker.request_shutdown()`, or the user cancels) is only checked once per chunk, and each Mode B item is a real network PDF fetch with up to a 60s timeout plus exponential-backoff retries (`shab_archive_client._get_with_retry`). A 500-item chunk (only 8 fetched concurrently by default) on a slow SHAB PDF server can run many minutes between `abort_cb()` checks — long enough that a graceful-shutdown request (issued on every deploy) goes unnoticed past K8s' termination grace period, and the pod gets SIGKILLed instead of pausing cleanly. (Note: the per-job heartbeat itself is a separate 30s daemon thread — see §18 — unaffected by chunk size; it's cancellation responsiveness that chunk size controls.) A hard-killed pod's job can only be recovered later via the 300s stale-heartbeat sweep (`requeue_interrupted_jobs`) — and since this function accepts no `resume_from`, that recovery restarts the whole scan from the top. This is what looked like "never finishes, just keeps restarting with a lower number" during a run of frequent redeploys (the total shrinks each restart as more of the backlog genuinely gets resolved, but each restart re-does Pass 1 and re-fetches whatever Mode B/A work hadn't committed yet). Fixed: chunk size is now `max(pdf_workers * 3, 10)` (24 by default, independent of `batch_size`) so `abort_cb()` is checked often enough to pause cleanly on the next deploy — this does not eliminate the "restart from scratch" behavior (still no `resume_from`), it just gets there via a clean pause instead of a crash+recovery.
-
 ### SHAB Archive Import — `app/services/registry/shab_archive_import.py`
 
 Imports historical SHAB publications from `shab.ch`. Operates in two modes depending on the date range, dispatched automatically by `handle_shab_archive` in `app/services/jobs/job_handlers/shab_archive.py` (cutoff: `2012-12-01`):
@@ -1356,22 +1333,6 @@ Paginates the `shab.ch` public archive API (`https://www.shab.ch/api/v1/archive/
 **Frontend:** Collection page → SHAB / SOGC group → "SHAB Archive Import (shab.ch)" section.
 
 **Dependencies:** `pypdf>=4.0.0`, `PyMuPDF (fitz)>=1.23.0` added to `requirements.backend.txt`.
-
-### Link SOGC Stubs — `run_link_sogc_stubs` in `app/services/registry/shab_archive_import.py`
-
-Back-fills `company_id` on `sogc_publications` and `sogc_person_appearances` rows that already have a `company_uid` but no `company_id`. Works entirely from already-imported DB data — no API calls or PDF downloads.
-
-**Algorithm (keyset-paginated, batch_size UIDs per commit):**
-1. Find distinct `company_uid` WHERE `company_uid IS NOT NULL AND company_id IS NULL` in `sogc_publications`, ordered alphabetically for cursor pagination.
-2. For each batch: bulk-fetch matching `Company` rows.
-3. For UIDs without a Company row: read `raw_json["title"]` (SHAB archive format) or `raw_json["meta"]["title"]["de"]` from one publication to get a display name; create a `shab_stub` Company (same savepoint + IntegrityError pattern as `_resolve_company_for_shab`).
-4. Bulk-update `sogc_publications.company_id` and `sogc_person_appearances.company_id` via SQLAlchemy `update()` statements.
-
-**Job type:** `link_sogc_stubs` — registered in `JOB_HANDLERS`.
-
-**API endpoint:** `POST /api/v1/collection/link-sogc-stubs` (superadmin only).
-
-**Frontend:** Collection page → "Link SOGC Stubs" section (after SHAB Archive Import).
 
 ### SMTP — `app/services/notifications/email.py`
 
@@ -1938,7 +1899,7 @@ Dropdown in `nav-bar.tsx` — navigates to same path with different `locale` pre
 
 ---
 
-## 10. Configuration & Secrets
+## 11. Configuration & Secrets
 
 ### Environment variables — `app/config.py`
 
@@ -2051,7 +2012,7 @@ GitHub Actions secrets to keep up to date (stored in the repo's Settings → Sec
 
 ---
 
-## 11. Docker Build
+## 12. Docker Build
 
 ### Image types
 
@@ -2115,7 +2076,7 @@ Build context optimization: `.dockerignore` excludes `.venv`, `frontend/node_mod
 
 ---
 
-## 12. CI/CD Pipelines
+## 13. CI/CD Pipelines
 
 **Location:** `.github/workflows/`
 
@@ -2127,7 +2088,16 @@ Build context optimization: `.dockerignore` excludes `.venv`, `frontend/node_mod
 2. `test-frontend` (Node 22: `tsc`, `eslint`, `npm run build`) when frontend paths changed
 3. `test-ml-imports` (ML smoke imports) when ML-specific paths changed
 
-### `deploy-dev.yml` — trigger: `[deploy-dev]` in commit message
+### Autonomous-agent workflows
+
+Agents work on `agent/**` branches (rules in `CLAUDE.md`, `/agent-task` skill; Stop hook `.claude/hooks/stop-gate.sh` runs pytest/ruff/frontend lint before an agent may finish).
+
+- `agent-pr-guard.yml`: on every PR; a no-op except on `agent/**`, where it fails on `[deploy-*]` tags, > 500 changed lines (unless label `large-change`), protected paths (migrations, billing, auth, job claim/worker, infra, .github) without label `needs-human`, and unformatted new Python files.
+- `claude-review.yml`: Claude code review on non-draft agent PRs, or on a PR comment `@claude review` by the owner. Needs the Claude GitHub App and secret `CLAUDE_CODE_OAUTH_TOKEN`.
+- `postgres-tests.yml`: manual only for now (nightly schedule parked); runs job claim/dispatch/recovery tests (and the full suite, informationally) against `pgvector/pgvector:pg16` via `TEST_DATABASE_URL` in `tests/conftest.py`.
+- `.github/CODEOWNERS` covers the same high-risk paths; `.github/ISSUE_TEMPLATE/agent-task.yml` is the task intake.
+
+### `deploy-dev.yml` — trigger: `[deploy-dev]` in commit message (never from `agent/**`, `claude/**`, `copilot/**`, `renovate/**`)
 
 1. Detect changed areas (backend / frontend / ml) via `dorny/paths-filter`
 2. Run three build jobs in **parallel**, building only changed tracks:
@@ -2191,12 +2161,12 @@ All third-party `uses:` references across `ci.yml`, `deploy-dev.yml`, `deploy-pr
 
 ---
 
-## 13. Kubernetes / Helm
+## 14. Kubernetes / Helm
 
 ### Cluster topology
 
 - **K3s** (lightweight K8s) on Hetzner Cloud
-- 2 nodes: control plane (cx23) + worker/database (cx33)
+- Nodes: `app1` (cx43, K3s server + app pods), `db1` (cx43, Postgres only, tainted), `ml1` (cax21 ARM, `workload=ml`, tainted); an optional home node can join via Tailscale (see arc42 §7)
 - Namespaces: `helvex-dev`, `helvex-prod`, `cert-manager`, `cnpg-system`, `arc-systems`, `monitoring`
 
 ### Helmfile — `infra/helmfile.yaml`
@@ -2215,13 +2185,12 @@ cert-manager → cloudnative-pg → arc-controller → arc-rbac → arc-runner-s
 |---|---|---|
 | `deployment.yaml` | Deployment | FastAPI app pod |
 | `frontend-deployment.yaml` | Deployment | Next.js pod |
-| `worker-deployment.yaml` | Deployment | RQ worker (only if `worker.enabled`) |
+| `api-worker-deployment.yaml`, `crawler-http-deployment.yaml`, `ml-worker-deployment.yaml` | Deployment | Job workers, each with a `JOB_TYPE_WHITELIST` (generated mapping: `docs/arc42/generated/deployment.md`) |
 | `postgres-cluster.yaml` | `postgresql.cnpg.io/v1 Cluster` | CloudNativePG-managed PostgreSQL. `backupServerName` and `restoreSourceServerName` are **required** when `backupEnabled`/`restoreFromBackup` are on — the template calls `fail` on an empty value instead of omitting the key. Omitting `serverName` makes CNPG fall back to the cluster name, which starts a brand-new backup lineage in S3 and orphans the old one; that is exactly what happened on 2026-08-20 (see "Backup lineage" below) |
 | `postgres-backup-schedule.yaml` | ScheduledBackup | S3 backups; CNPG's own `retentionPolicy` (`postgres.backupRetention`) only prunes *within the currently active* `backupServerName` prefix — it has no awareness of prior cluster incarnations |
 | `postgres-backup-prune.yaml` | CronJob | **Disabled in prod since 2026-10-07 — do not re-enable without rewriting it** (see ROADMAP "Backup & disaster recovery"). It resolves the active lineage from the `pg-backup-meta` ConfigMap, which only the `[deploy-prod]` path writes; once `[deploy-all]` repointed the cluster without updating that ConfigMap, the "no timestamp ⇒ orphaned ⇒ delete outright" branch below was aimed squarely at the *live* backup directory. Deletes S3 `<serverName>/` directories other than the currently active one (from `pg-backup-meta` ConfigMap) once their embedded timestamp exceeds `retentionDays`. A directory with no timestamp suffix (the legacy stable name `helvex-pg`, pre-dating the timestamped-naming scheme) is *not* current by definition once superseded, so it's deleted outright rather than skipped — a prior bug here (`SKIP (no timestamp)`, never deleting it) let ~298GB of orphaned backups accumulate silently for months |
 | `postgres-restore-point-sync.yaml` | CronJob | Writes `restore-point.json` (S3) + `pg-backup-meta` ConfigMap so the next `restoreFromBackup: true` deploy knows which `serverName` to restore from. Validates the resolved `restoreSource` still exists in S3 before writing it — a value from a previous incarnation can go stale once `postgres-backup-prune` deletes it, and restoring from a since-deleted path would break the next disaster-recovery deploy; falls back to the current active `serverName` when stale |
 | `postgres-weekly-export.yaml` | CronJob | Weekly `pg_dump` (long-retention, separate failure domain, **not** tied to `backupServerName`/`restoreSource` — fixed `STORAGEBOX_PATH`) uploaded to Hetzner Storage Box via SFTP/rclone. The dump timeout is `weeklyExport.dumpTimeoutSeconds` (6 h in prod) and **must exceed the real dump duration**: a hard-coded `timeout 1800` silently killed every scheduled run from 2026-08-02 to 2026-10-07 with `pg_dump: terminated by user` once the DB passed ~100 GB. `pgDumpCompress` is 1, not 9 (gzip -9 costs ~5x the CPU for ~10% less size), and `excludeTableData` skips rows of regenerable tables (`company_embeddings` in prod — schema still dumped). The dump stages on an `emptyDir`, i.e. node disk, so a `minFreeStagingGb` preflight fails the job early rather than filling the node mid-dump; init container retries readiness with `timeout`-wrapped `pg_isready` before dumping — the `postgres:16-alpine` image's musl DNS resolver can intermittently hang past its own connect timeout on a freshly-started pod, so every DB-reaching command in this job is wrapped in `timeout` rather than relying on the client tool's own timeout flags |
-| `redis.yaml` | Deployment + Service | Redis for job queue + rate limiting |
 | `service.yaml` | Service | ClusterIP for backend |
 | `ingress.yaml` | Ingress + Middleware | Traefik routing; TLS via cert-manager; rate-limit Middleware (`ingress.rateLimit`); `/docs` path gated by `ingress.exposeDocs` (off in prod) |
 | `clusterissuer.yaml` | ClusterIssuer | Let's Encrypt |
@@ -2312,7 +2281,7 @@ network:
 
 ---
 
-## 14. Terraform / Hetzner
+## 15. Terraform / Hetzner
 
 **Location:** `infra/terraform/envs/prod/` + `infra/terraform/modules/`
 
@@ -2372,7 +2341,7 @@ terraform apply
 
 ---
 
-## 15. Local Development
+## 16. Local Development
 
 **File:** `docker-compose.yml`
 
@@ -2408,7 +2377,7 @@ alembic upgrade head
 
 ---
 
-## 16. Web Crawler Pipeline
+## 17. Web Crawler Pipeline
 
 > ⚠️ **Identity scoring is being reworked.** The current single `web_score`/`confidence`
 > scalar conflates three questions (is this the company's site? / how good is the site? /
@@ -2427,15 +2396,15 @@ Three-phase pipeline: crawl ~210k Swiss company websites → store raw HTML in S
 
 ### Pod topology
 
-| Pod | Image | Job types | Node |
-|---|---|---|---|
-| `crawler-http` × 2 | `helvex-app` | `web_crawl_http`, `web_crawl_content`, `web_url_populate`, `web_select_url`, `web_crawl_single`, `directory_crawl` | main node |
-| `api-worker` | `helvex-app` | (many others, no longer `web_extract`) | main node |
-| `ml-worker` | `helvex-ml` | `web_crawl_http`, `web_crawl_playwright`, `web_crawl_content` (idle-fill), **`web_extract`** + all ML job types | ml node (cax21) |
+The live pod → job-type mapping is generated from the Helm chart: **[docs/arc42/generated/deployment.md](docs/arc42/generated/deployment.md)**.
+In short:
+- `crawler-http` (×2, app image) runs the HTTP crawl, URL selection, single-company crawls, directory crawls and `web_extract`. It loads the spaCy NER models lazily, hence its 2 Gi limit.
+- `ml-worker` (ML image, `workload=ml` node) runs Playwright crawls, the ML jobs, and also `web_crawl_http` / `web_crawl_content` / `web_extract` as idle-fill.
+- `api-worker` runs no crawl types.
 
-`web_extract` runs **only on `ml-worker`** — it is the only image with the spaCy NER models (`fr/it/en_core_news_sm`, `de_core_news_md`) bundled (see `Dockerfile.ml-base`). This replaces the earlier "Pod A crawls, Pod B extracts" parallelism on `crawler-http`/`api-worker`: extraction no longer runs concurrently with crawling on the main node, it queues for ml-worker instead. Trade-off accepted to keep spaCy off the main-node app image.
-
-**Every `JOB_HANDLERS` entry must appear in some pod's `JOB_TYPE_WHITELIST`** (or be excluded from the main pod's `JOB_TYPE_BLACKLIST` so it falls through to it). In prod, `apiWorker` + `mlWorker` are both enabled, which sets `DISABLE_JOB_WORKER=true` on the main `app` pod (`deployment.yaml`) — so a job type reachable by *no* worker's whitelist just sits `queued` forever with no error, silently. This has recurred more than once when a new handler was registered in `job_handlers/__init__.py` without a matching whitelist entry (`backfill_shab_old_uid_extraction`, `discover_directory_domains`, `rescore_scope`, `directory_crawl` were all found orphaned and fixed together 2026-07-25). No automated check catches this today — when adding a `JOB_HANDLERS` entry, grep all three `*-deployment.yaml` whitelists (`api-worker`, `ml-worker`, `crawler-http`) to confirm the new type is covered by at least one.
+**Every `JOB_HANDLERS` entry must appear in some pod's `JOB_TYPE_WHITELIST`.** In prod, both workers are enabled, so the
+web pod has `DISABLE_JOB_WORKER=true`. A job type on no whitelist sits `queued` forever with no error. This happened
+several times before 2026-07-25. `tests/test_job_whitelists.py` fails CI when it happens.
 
 ### Workflow
 
@@ -2678,19 +2647,20 @@ into `website_url` regardless of quality — and, since identity rework phase 3,
   - `uid_matches_zefix=True` or `name_address_verified` → **verified**
   - `uid_matches_zefix=False` → discarded (site belongs to another company)
   - else: purpose-semantic boost applied first (`purpose_sim > 0.30` → linear up to +0.15 on `confidence`), then confidence ≥ thresholds → **confirmed** / **likely** (`website_confirmed_confidence` default 0.65, `website_likely_confidence` 0.45)
-  - no `company_web_extract` rows at all (never crawled) → `Verdict(None, None, 0, None)` —
-    **unknown**, regardless of search score. No search-snippet fallback exists anymore.
+  - no `company_web_extract` rows: if the identity phase ended (`get_identity_outcome`) → **none** or
+    **unreachable**; otherwise `Verdict(None, None, 0, None)` — **unknown**, regardless of search score. No
+    search-snippet fallback exists anymore. Crawl batches also write none/unreachable directly via
+    `crud.crawler.sync_terminal_website_status`.
 - **`classify_search_results`** still exists (scores search results into
   verified/confirmed/likely/social_only/directory_only/none by domain bucket + score vs
   `website_confirmed_search_score`/`website_likely_search_score`), but per the design
-  doc's §3.4 it's demoted to a **crawl-queue-ordering helper** only — not called by
-  `compute_verdict` or `_search_verdict_fields`, and its output is never persisted to
-  `companies.website_status`/`website_url`.
+  doc's §3.4 it was demoted, and today it has **no callers at all** (dead code, arc42 §11 R10). Its output is never
+  persisted to `companies.website_status`/`website_url`.
 - **`web_score` from crawl confidence:** `compute_verdict` returns `web_score = round(best_confidence × 100)` from the winning extract (or `0` for a crawled-but-`NONE` verdict, or `None` for never-crawled). `handle_web_extract`, `recompute_website_status`, and now `enrich_company_website`/the rescore paths all write this to `companies.web_score` and recompute `combined_score`. The old ±delta (`adjust_web_score_for_extraction`) is kept for backward-compat but no longer called on the main path.
 - **Purpose-site semantic similarity (`purpose_sim`):** `company_web_extract.purpose_sim` (float 0–1) stores cosine similarity between the Zefix `purpose` embedding and the crawled site description/keywords embedding. Computed by ML-worker job `enrich_web_purpose_sim` (in `noga.py`). Migration `0110`. Trigger via `POST /api/v1/admin/jobs/crawler/enrich-purpose-sim` (UI: crawler admin page).
 - **Impressum/contact page bonus:** `resolve_company_extract` accepts `page_types: list[str] | None`. If `impressum` or `contact` is present in the fetched pages for a candidate, one extra signal is added to the base coverage count, raising base confidence.
-- **Verdict ladder:** `verified` › `confirmed` › `likely` › `social_only` ›
-  `directory_only` › `none` (NULL = unknown / not yet crawled). `website_url` is set
+- **Verdict ladder:** `verified` › `confirmed` › `likely` › `none` › `unreachable` (retryable); NULL while the
+  identity phase runs. `social_only`/`directory_only` are legacy values that `recompute_website_status` clears. `website_url` is set
   only for the positive verdicts (verified/confirmed/likely); otherwise NULL. All six
   named statuses now imply an actual crawl happened — a company that's only been
   searched, never crawled, always shows NULL (frontend: `CoverageItem`/badges reading
@@ -2740,8 +2710,7 @@ Paired with this, `s3_client._client()` now caches a single process-wide boto3 c
 
 For maximum throughput, combine with multiple concurrent `web_crawl_http` job instances (dedup is off for this type) so more than one pod/thread is active at once — `crawl_concurrency` and job-instance count are independent, multiplicative levers. Since 2026-08-03 this is automatic; see "Multi-pod crawl fan-out".
 
-### Multi-pod crawl fan-out (2026-08-03)
-
+### Multi-pod crawl fan-out
 **A job row is claimed by exactly one worker slot.** `claim_next_job` is a single-row
 `UPDATE … RETURNING`, so one `web_crawl_http` row = one pod doing crawl work, no matter
 how many replicas are up. `NO_DEDUP` *permits* concurrent instances; it never creates
@@ -2799,8 +2768,7 @@ Now `FOR UPDATE OF cs SKIP LOCKED`. The join is only for ordering/filtering; the
 writes nothing but `company_crawl_state`. **Any future claim query that joins `companies`
 must keep the `OF cs`** — dropping it silently reintroduces fleet-wide lock contention.
 
-### Crawler memory budget (2026-08-03, OOMKill fix)
-
+### Crawler memory budget
 `helvex-crawler-http` (limit `1Gi`, `1` CPU) was being OOMKilled every ~70 min. Five
 independent unbounded allocations, fixed together. **Anything added to the crawl path
 must stay bounded on all five axes** — the pod has no headroom.
@@ -2857,8 +2825,7 @@ must stay bounded on all five axes** — the pod has no headroom.
    *every* batch, so an uncapped list made each write proportional to all errors so far
    (O(n²) over a 700k run).
 
-### Identity resolution: batched fallback + terminal outcomes (2026-08-03)
-
+### Identity resolution: batched fallback + terminal outcomes
 **The fallback chain is batched, not per-company.** When `web_extract` cannot confirm
 identity it used to enqueue a **`web_crawl_single` job per company** for the next
 candidate. Each such job claimed a whole worker slot for ONE company (against
@@ -2892,8 +2859,7 @@ has pages; a company-wide wipe would make the chain re-pick the same candidate f
 false negative that also stops anyone retrying. Both the companies table and the
 Website panel render it in orange, with labels in all four locales.
 
-### Crawl escalation ladder (2026-08-03)
-
+### Crawl escalation ladder
 ```
 httpx ──bot──▶ curl_cffi (real Chrome TLS) ──bot──▶ Playwright ──bot──▶ ScrapingDog (paid)
 ```
@@ -2916,77 +2882,15 @@ httpx ──bot──▶ curl_cffi (real Chrome TLS) ──bot──▶ Playwrig
   (default 100), `_EXTERNAL_MAX_PER_RUN` (500), and 2 billed pages per company. No-ops
   with a clear message when no API key is set.
 
-### Phase-B crawl hygiene (2026-08-18)
+### Phase-B crawl hygiene
 
-Three bugs found from one company's Crawl-Coverage table (remarkt.ch). Phase A itself was
-correct — it fetched exactly homepage + impressum; the other 16 rows were phase B. (Handy
-diagnostic: phase-A rows have NULL `lang`/`image_count` because of `metrics=False`, phase-B
-rows are populated. That difference tells you which phase produced a row.)
+> Moved to [docs/history/architecture-changelog.md](docs/history/architecture-changelog.md#phase-b-crawl-hygiene-2026-08-18).
 
-**1. Binaries were crawled, stored and extracted.** `is_crawlable_page_url` filters by URL
-**suffix**, so an extensionless download endpoint like `/download_file/view/51/187` passed
-straight through — and the crawler fetched, S3-stored and text-extracted whole PDFs
-(50,987 "words", `lang=EN`, 0 images). Beyond the wasted bandwidth/storage/CPU, that text
-enters `resolve_company_extract` and dilutes name matching, actively harming identity
-confidence. Fixed with `_is_html_response()` in `_fetch`, checked **before** the body is
-read. Only an explicit, clearly-non-HTML Content-Type is rejected — a missing one stays
-crawlable, since many small CH servers omit it. Suffix filtering cannot solve this class;
-the response header can.
+### Identity extraction: two false-negative classes
 
-**2. Every re-crawl duplicated the whole sitemap inventory.** Inventory rows carry
-`url_candidate_id IS NULL`, so the candidate-scoped `delete_web_pages_for_candidate`
-(introduced with the batched fallback chain) never matched them, and
-`save_page_inventory` only de-dupes against URLs fetched in the *same* run. Each re-crawl
-appended another full copy, up to `_MAX_INVENTORY_URLS` rows, unbounded. The delete now
-also clears `url_candidate_id IS NULL AND crawled = FALSE` rows — they are re-derived from
-the fresh sitemap on that very crawl.
+> Moved to [docs/history/architecture-changelog.md](docs/history/architecture-changelog.md#identity-extraction-two-false-negative-classes-2026-08-18).
 
-**3. Trailing-slash variants were crawled twice.** `/Unterstuetzung/spenden` and
-`/Unterstuetzung/spenden/` were two frontier entries and two `visited` keys, so both were
-fetched, stored and extracted. `normalize_page_url()` now strips the fragment and a
-trailing slash (the bare root keeps its slash) and is applied both in
-`extract_internal_links` and at every `visited` boundary in the HTTP and Playwright
-frontier crawlers.
-
-### Identity extraction: two false-negative classes (2026-08-18)
-
-Both found from one reported company (ReMarkt, CHE-130.637.800) whose impressum carried
-the correct UID *and* the correct address yet scored low confidence. Both are
-false negatives on **correct** sites, so they depress the confirmed-identity rate
-silently — nothing errors, the company just looks unverified.
-
-**1. `_UID_RE` only matched the ASCII hyphen.** `CHE[-\s]?` matches none of the Unicode
-dashes (U+2010/2011/2012/2013/2014/2212) that editors and CMSes substitute routinely and
-which are visually identical to a hyphen. remarkt.ch writes `CHE‑130.637.800` with a
-non-breaking hyphen (U+2011), so **no UID was extracted at all** — losing
-`uid_matches_zefix`, the single *decisive* signal in the confidence ladder. Compounding
-it, `_extract_uids` runs on the **raw HTML string**, where entities are never decoded, so
-`CHE&nbsp;130.637.800` and `CHE&#8209;130.637.800` also failed.
-
-Fixed by `_normalize_uid_text()`, applied inside `_extract_uids`: `html.unescape` when the
-text contains `&`, then a translation table folding Unicode dashes and exotic spaces to
-ASCII. The digit-group separator class also now accepts `-` (sites write
-`CHE-130-637-800`); that is only safe because every hit is checksum-validated via
-`stdnum.ch.uid`, which is what rejects phone numbers and dates.
-
-**2. Address verification checked only ONE address.** A company may legitimately publish
-several — postal box plus visiting address, workshop plus registered seat, a group
-impressum listing sister entities. `address` keeps only the first (or the impressum's), so
-when Zefix holds the *second* one the site scored as having no address match. ReMarkt
-lists Grienweg 16, 4226 Breitenbach first and the Zefix seat Kastelstrasse 444, 4204
-Himmelried second.
-
-`addr_full_match` / `addr_partial_match` are now evaluated against every address-bearing
-string (the stored `address` **and** the impressum/contact text). This mirrors the rule
-the UID path already had — *"if the target's UID is among ANY found, that's the match"* —
-which the two verification paths should not disagree on.
-
-**Remediation is free.** Both are extractor bugs, not crawl bugs, and the HTML is already
-in S3: `POST /api/v1/admin/jobs/crawler/reextract` (`reset_extraction_flags` +
-`web_extract`) re-runs against stored pages with no re-crawl and no network cost.
-
-### Playwright tier: batch-scoped browser + fail-fast (2026-08-16)
-
+### Playwright tier: batch-scoped browser + fail-fast
 The Playwright tier managed **~20 companies/hour** in production and was the pipeline
 bottleneck. Two independent causes:
 
@@ -3042,8 +2946,7 @@ It now persists the type, with the synthetic value `js_shell` for a bare
 `sync_terminal_website_status` and the `unreachable` verdict key on that flag. Per-run
 shape is counted into `stats["by_protection"]` via `_bump_protection`.
 
-### Crawler self-preemption — never watch your own tier (2026-08-04)
-
+### Crawler self-preemption — never watch your own tier
 `_self_preempt_if_ml_queued` makes a crawl job yield the ML worker's slot when
 higher-priority work is queued. Its watch set used to be one flat `_ML_JOB_TYPES`
 that **included the browser crawl types** — so a running `web_crawl_playwright`
@@ -3067,64 +2970,22 @@ Paired fix: the auto-escalation enqueue now skips when one of that type is alrea
 queued. `_playwright_enqueued` only guards a single job, so N concurrent HTTP crawl
 jobs each added one — piling identical jobs against a single Chromium slot.
 
-### web_extract placement + extract memory bound (2026-08-04)
+### web_extract placement + extract memory bound
 
-`web_extract` was whitelisted on the **ML worker only** — not crawler-http, not
-api-worker, and the web pod runs no jobs (`DISABLE_JOB_WORKER=true` when both
-workers are enabled). So the identity-critical step (crawled HTML → website
-verdict) sat behind NOGA *and* Chromium on that pod's single slot: one stuck
-browser crawl stalled the whole pipeline. It now runs on crawler-http as well.
-Still dedup'd, so this relocates it rather than parallelising it.
+> Moved to [docs/history/architecture-changelog.md](docs/history/architecture-changelog.md#web_extract-placement--extract-memory-bound-2026-08-04).
 
-Two things had to change for that move to be safe:
+### Dedup + paused = silent dead end
 
-**1. spaCy NER actually works off the ML image now.** `Dockerfile.ml-base`
-installs all four models (`de_core_news_md`, `fr/it/en_core_news_sm`), but the
-base image built with `INSTALL_SPACY_MODEL=false` had none — and
-`_get_spacy_ner` swallows the load failure and caches `None`, so
-`_extract_persons_ner` silently returns `[]` and only the regex pass runs.
-Moving `web_extract` to a base-image pod would have quietly degraded person
-extraction. Fixed by setting `INSTALL_SPACY_MODEL=true` in both deploy workflows
-**and** extending the base `Dockerfile` to download all four models — it fetched
-only `de`, so fr/it/en pages fell back to regex even when enabled.
+> Moved to [docs/history/architecture-changelog.md](docs/history/architecture-changelog.md#dedup--paused--silent-dead-end-2026-08-04).
 
-**2. `page_blobs` is byte-bounded.** `handle_web_extract` downloads EVERY page of
-a candidate before extracting: ~3 in the identity phase, but up to `max_pages`
-(60) after phase B — ~120 MB resident at `MAX_PAGE_BYTES`, plus ~10x transient
-during parse. Survivable at 6Gi, fatal at 1Gi. Now capped at
-`_MAX_EXTRACT_BLOB_BYTES` (16 MB), with `_order_pages_for_extract` putting
-homepage/impressum/contact/about/team first so the cap can only ever drop
-coverage-residual pages, never the UID/address ones the confidence ladder reads.
-
-`crawlerHttpWorker` memory raised 1Gi → 2Gi (requests 512Mi → 1Gi) to cover
-lingua + the four lazily-loaded spaCy models + page-worker churn + one capped
-blob set (≈1.1–1.2Gi peak).
-
-### Dedup + paused = silent dead end (2026-08-04)
-
-`find_active_by_dedup_key` counts `paused` as active, so a paused job blocks every
-new enqueue of its type. Combined with `resume_all_paused_jobs` deliberately
-skipping `pause_reason='user'`, that produced a **permanent, invisible** block: the
-trigger route returned `202` with the paused job's id, the UI read that as
-"started", and nothing ever ran. There was no self-heal — only the restart-cap
-branch could clear a dedup blocker.
-
-`_enqueue_job_in_session` now re-queues a paused dedup blocker instead of handing
-it back idle: pressing the button IS the instruction to run it. `resume_paused_job`
-already turns a cancel-pending row terminal, so this cannot resurrect a zombie.
-Note it commits (expiring attributes), so the row is `refresh`ed before `expunge` —
-otherwise the caller's `JobOut.from_orm_obj()` raises `DetachedInstanceError`.
-
-### Job history retention (2026-08-03)
-
+### Job history retention
 `cleanup_job_runs` (`job_handlers/maintenance.py`) prunes terminal `job_runs` older than
 `retention_days` (30), keeping the `keep_per_type` (20) most recent per job type so a
 rarely-run job never loses its whole history. `job_run_events` has `ON DELETE CASCADE`
 on `job_id`, so streams go with their parent. Chunked at 1000/statement — the cascade
 fans out and the engine-wide 30 s `statement_timeout` applies. Supports `dry_run`.
 
-### Two-phase crawling (2026-07-31)
-
+### Two-phase crawling
 The crawl is split at the point identity is decided, because everything the
 confidence ladder in `resolve_company_extract` reads lives on two pages.
 
@@ -3289,8 +3150,7 @@ Three-part fix, because each alone leaves a hole:
 
 Regression tests: `tests/test_job_recovery.py` — `test_has_queued_ml_job_ignores_cancel_requested_jobs`, `test_resume_paused_job_honours_a_pending_cancel`, `test_cancel_zombie_queued_jobs_clears_existing_rows`, `test_claim_next_job_skips_cancel_requested`.
 
-### Crawler security hardening (2026-07-24)
-
+### Crawler security hardening
 The crawler fetches attacker-controlled content (arbitrary company websites) across three
 fetch paths (httpx, curl_cffi fallback, Playwright browser) — hardened against decompression
 bombs and SSRF:
@@ -3344,8 +3204,7 @@ bombs and SSRF:
   (BeautifulSoup/trafilatura — no JS execution) — Playwright is the only path that executes
   page JS, and it runs in a disposable headless Chromium container, not the app process.
 
-### Search-result data extraction — `company_search_results` (2026-07-24)
-
+### Search-result data extraction — `company_search_results`
 Company table normalization (ROADMAP): `google_search_results_raw`, `google_search_full_raw`,
 `google_search_params`, and `website_checked_at` moved off `companies` into their own table,
 `company_search_results` (PK `company_id`, one row per company — same pattern as
@@ -3396,8 +3255,7 @@ scoring/multi-tenancy rework.
 Tests: `tests/test_company_search_result.py` (upsert/get/bulk-get, `google_searched` filter,
 `website_checked_at` sort, searched-count).
 
-### Scoring & multi-tenancy rework — phases 1-4 implemented (2026-07-24)
-
+### Scoring & multi-tenancy rework (phases 1–4)
 Per `docs/code-review/scoring-multitenancy-rework.md`: flex/web/ai/combined scores were global
 on `companies`, so one org's rescore overwrote what every other org saw. This phase adds the
 per-scope score tables, a materialization job, and config resolution — **read-cutover is
@@ -3770,7 +3628,7 @@ badge in that case. Branch detail pages are unaffected — they still only see t
 
 ---
 
-## 17. Activity Log
+## 18. Activity Log
 
 ### Purpose
 
@@ -3806,7 +3664,7 @@ Indexes: `user_id`, `org_id`, `action`, `created_at`.
 | `company_viewed` | `GET /companies/{id}` |
 | `company_updated` | `PATCH /companies/{id}` |
 | `company_deleted` | `DELETE /companies/{id}` |
-| `company_exported` | `GET /companies/export.csv` |
+| `company_exported` | `POST /jobs/enqueue/csv-export` |
 | `company_bulk_updated` | `POST /companies/bulk-update` |
 | `company_bulk_tagged` | `POST /companies/bulk-tag` |
 | `company_website_set` | `PATCH /companies/{id}/website` |
@@ -3874,7 +3732,7 @@ Page bg `#f7f9fc`, card bg white, card border `#e6e8ec`, inner dividers `#eef0f3
 
 ---
 
-## 18. Guided Search Wizard (Frontend)
+## 20. Guided Search Wizard (Frontend)
 
 ### Overview
 
@@ -3940,7 +3798,7 @@ Added `app.guidedSearch` key to `messages/{en,de,fr,it}.json`. Component uses ha
 
 ---
 
-## 19. Common Bug-Fixing Cheatsheet
+## 21. Common Bug-Fixing Cheatsheet
 
 ### NOGA nightly job runs multiple times / fails then retries
 `reclassify_noga`'s upfront `COUNT(*)` (used for progress %) ORs an `IS NULL` check with a cross-column comparison (`noga_classified_at < updated_at - interval`), which can't use a btree index and forces a sequential scan. Under load this exceeds the engine-wide 30s `statement_timeout` (`app/database.py`), the job fails, and `_maybe_enqueue_noga_nightly` (`app/main.py`) re-enqueues it within the same 03:00–03:59 window since `has_noga_nightly_run_today` (`app/crud/job_run.py`) deliberately excludes failed/cancelled runs (so a crash doesn't block retry). Fix: `db.execute(text("SET LOCAL statement_timeout = '120000'"))` scoped to just that one COUNT statement in `reclassify_noga()` and `reclassify_low_confidence_noga()` (`app/services/ml/noga_pipeline.py`) — resets to 30s on next commit, doesn't affect interactive API requests.
@@ -4029,163 +3887,7 @@ job event log for a preflight failure (missing API key, insufficient credits).
 
 ---
 
-## 19. Background Job System — Design Evolution
-
-This section records the architectural changes made to the job system and the
-rationale behind each decision.
-
-> **Historical note:** parts of this section were written when the job system had
-> an optional Redis/RQ worker mode. That mode has been removed entirely — there is
-> no `USE_RQ`, no `REDIS_URL` for jobs, and no `app/worker_entrypoint.py`. Every
-> pod now runs the same DB-polling `_job_worker_loop` and is specialised by
-> `JOB_TYPE_WHITELIST` / `JOB_TYPE_BLACKLIST`.
-
-### Overview of changes (migration 0048)
-
-Two columns were added to `job_runs`:
-
-| Column | Type | Purpose |
-|---|---|---|
-| `dedup_key` | `VARCHAR(64)` nullable | Prevents duplicate active jobs per org/type |
-| `last_heartbeat_at` | `TIMESTAMPTZ` nullable | Lets startup skip live worker-pod jobs |
-
----
-
-### Real-time job status via SSE (replaces 3 s SWR polling)
-
-**Before:** The Jobs page called `GET /api/v1/jobs` every 3 seconds per browser tab using SWR `refreshInterval`. With N users each having the jobs page open, the server received N×20 requests/minute of pure overhead — most returning unchanged data.
-
-**After:** A single persistent `EventSource` connection per browser tab to `GET /api/v1/jobs/stream/active`. The server pushes updates; the client is silent.
-
-**Two backend modes:**
-
-| Mode | Trigger | Latency | Use case |
-|---|---|---|---|
-| **Redis pub/sub** (RQ mode) | Workers publish to `jobs:{org_id}` channel on status transitions | <1 s for transitions | Separate worker process with Redis |
-| **DB poll** (Thread mode) | SSE endpoint polls DB every 1 s | ~1 s | Default; single thread, no Redis |
-
-In RQ mode with Redis, a **2 s periodic DB poll** runs alongside pub/sub to deliver progress-bar updates. Workers do not publish on every progress tick (which would flood Redis with dozens of messages per second for fast jobs); the periodic poll closes this gap with a 2 s lag that is invisible to users.
-
-**Trade-offs:**
-- **Advantage:** Near-zero polling overhead; status transitions (complete/fail/pause) reach the browser in <1 s in production.
-- **Disadvantage:** Each open SSE connection holds one synchronous uvicorn worker thread (blocking I/O). At current scale (<50 concurrent users) this is fine; at higher scale the endpoint should be rewritten as `async def` with `anyio.sleep` and an async Redis client.
-
----
-
-### Job deduplication (idempotent enqueue)
-
-**Before:** Clicking "Run" twice created two identical jobs, charged credits twice, and ran redundant work. Nightly schedulers running on multiple pods each independently created jobs, causing duplicate downstream chains.
-
-**After (migration 0093):** Two-layer guarantee:
-
-1. **App layer** — `_compute_dedup_key()` in `job_worker.py` produces a key before inserting. `find_active_by_dedup_key()` returns the existing job if one is active. Credits are not charged again.
-
-2. **DB layer** — partial unique index `ix_job_runs_dedup_active` on `job_runs(dedup_key) WHERE status IN ('queued','running','paused','waiting_external') AND dedup_key IS NOT NULL`. If two pods race past the app-layer check simultaneously, the DB rejects the second INSERT. `_enqueue_job_in_session` catches the `IntegrityError`, rolls back, re-queries the winning pod's row, and returns it.
-
-**Dedup semantics — default is "one active per org per type":**
-
-| Behaviour | Job types |
-|---|---|
-| **Default** — one active per org | All job types not listed below |
-| One active per org + param hash | `claude_classify` (distinct prompt configs may run concurrently) |
-| Per-company | `noga_v2_explain` |
-| No dedup (parallel-safe) | `csv_export`, `web_select_url`, `web_crawl_single`, `web_crawl_http`, `web_crawl_playwright`, `web_crawl_content` |
-
-New job types are automatically deduplicated without any code change. Add to `NO_DEDUP` only if the type genuinely supports concurrent runs.
-
-**Trade-offs:**
-- **Advantage:** Safe to trigger multiple times from UI or multiple pods; no wasted credits or duplicate DB writes.
-- **Disadvantage:** A paused job with a dedup key blocks re-enqueue until it is resumed or cancelled. Users who want a fresh run must cancel first.
-
-**`NO_DEDUP` requires per-row claiming.** Only add a type to `NO_DEDUP` if it claims disjoint rows under lock (e.g. `claim_crawl_batch`'s `SELECT ... FOR UPDATE SKIP LOCKED`) — otherwise concurrent runs race over the same query results. `web_search_batch` (formerly named `batch`) used to be in `NO_DEDUP` despite querying companies by filter+`LIMIT` with no locking: two runs (e.g. a double-click before the button disabled, or a retry) would both select the same unprocessed companies and double-spend Serper/ScrapingDog credits, while the second job just sat `queued` behind the first under the default `JOB_WORKER_CONCURRENCY=1`. Fixed by removing it from `NO_DEDUP`, falling back to the default one-active-per-org key (effectively a global singleton here since the route is superadmin-only/catalog-wide with `org_id=None`).
-
----
-
-### Worker heartbeat + safe job recovery
-
-**Problem:** `requeue_interrupted_jobs()` on web-pod startup re-queued ALL `running` jobs. In RQ mode (separate worker pods), this re-queued jobs that were still alive, causing double-execution.
-
-**After:**
-1. A per-job **heartbeat daemon thread** updates `job_runs.last_heartbeat_at` every 30 s while the job executes.
-2. `requeue_interrupted_jobs()` now skips jobs whose `last_heartbeat_at` is younger than 120 s — these are alive on a worker pod and must not be touched.
-3. Only jobs with a stale or absent heartbeat (truly crashed) are re-queued.
-
-**Trade-offs:**
-- **Advantage:** Eliminates double-execution after web-pod restarts; safe for rolling updates.
-- **Disadvantage:** Adds one extra DB thread per running job. The thread is a daemon, writes are single-row UPDATEs every 30 s — negligible load. A crashed worker leaves a stale heartbeat; the 2-minute stale window means the job will not be recovered until the next startup after that window expires.
-
-**Restart cap + dedup self-heal (`app/crud/job_run.py` `MAX_RESTART_COUNT = 5`):** Every time `requeue_interrupted_jobs()` / `requeue_recent_abandoned_jobs()` re-queues a crashed job, `restart_count` increments. Once it exceeds `MAX_RESTART_COUNT`, the job is force-marked `failed` instead of re-queued (crash-loop protection).
-
-Observed incident: a `web_crawl_playwright` job (dedup key = one active per org) reached `restart_count` in the hundreds while still showing `status="running"`, permanently blocking every new job of that type via the dedup check — the restart-cap kill path should have caught it far earlier but apparently didn't stick (exact cause not confirmed — suspect a lost-update race between pods' independent periodic sweeps, since `requeue_interrupted_jobs()`'s query has no row lock, unlike `atomic_claim_job()`). As a defense-in-depth fix (not a root-cause fix), `_enqueue_job_in_session()` (`app/services/jobs/job_worker.py`) now checks the restart count of any dedup-blocking job before returning it: if `restart_count > MAX_RESTART_COUNT`, it force-fails that job on the spot (via `crud.mark_failed`) and falls through to the normal enqueue path, so a runaway job can never wedge a job type shut indefinitely.
-
----
-
-### Graceful shutdown (pause instead of SIGKILL)
-
-**Before:** SIGKILL from K8s left jobs stuck as `running`. On restart they were re-queued from scratch.
-
-**After:**
-1. SIGTERM → `_SafeWorker.handle_warm_shutdown_request()` sets `_shutdown_requested = True`.
-2. At the next `_assert_not_cancelled()` call inside the job, a `JobPausedError` is raised.
-3. The job is saved as `paused` with `progress_done` checkpointed — no work is lost.
-4. On next startup, `resume_all_paused_jobs()` re-queues these jobs automatically.
-5. `terminationGracePeriodSeconds: 90` on all worker pods gives the job enough time to reach the next checkpoint before K8s sends SIGKILL.
-
-**Trade-offs:**
-- **Advantage:** Zero lost progress across rolling updates; users never see a job reset to 0.
-- **Disadvantage:** `terminationGracePeriodSeconds: 90` delays K8s rolling updates by up to 90 s per pod. Jobs with very coarse checkpoints (e.g., one checkpoint per canton in `bulk`) may not save progress if the canton takes >90 s to process.
-- **Note:** Auto-resume on startup re-queues all paused jobs, including those paused by user action before a restart. Users who want a job to stay paused across a restart should cancel it instead.
-
-> **Bug found post-overhaul (fixed):** the graceful-pause path above only checkpoints
-> `job_runs.progress_done` — fine for every handler that reads `ctx.resume_from`, but
-> `bulk` (Zefix import) doesn't; it tracks its checkpoint in a separate `CollectionRun`
-> row (`last_canton`/`last_offset`) and only continues it when called with
-> `resume=True` (`app/services/ingestion/zefix_import.py::bulk_import_zefix`).
-> That flag was set only by `requeue_interrupted_jobs()` (the hard-crash/stale-heartbeat
-> path). The new graceful pause introduced by the job-worker overhaul (`d02ad59`)
-> requeues via `resume_paused_job()` / `resume_all_paused_jobs()` instead — neither set
-> the flag, so a `bulk` job interrupted by a *clean* deploy (the common case, since 25 s
-> is normally enough to hit a checkpoint) silently restarted the entire Zefix sweep from
-> canton A, while a job that got hard-killed before it could pause still resumed
-> correctly via the crash path. Fixed by extracting the flag-setting into
-> `crud.job_run._force_bulk_resume()` and calling it from all three re-queue paths
-> (`requeue_interrupted_jobs`, `resume_paused_job`, `resume_all_paused_jobs`), not just
-> the crash one. Covered by `test_resume_paused_job_sets_bulk_resume_flag` and
-> `test_resume_all_paused_jobs_sets_bulk_resume_flag` in `tests/test_job_recovery.py`.
-> **If a future job handler adds its own out-of-band checkpoint** (something other
-> than `progress_done`), it must hook into all three re-queue paths the same way —
-> `ctx.resume_from` alone is not enough.
-
----
-
-### Redis connection pool for pub/sub publish (RQ mode only)
-
-**Note:** This optimization applies only to RQ mode. Thread mode does not use Redis.
-
-**Before:** `_publish_job_update()` created a new `Redis(...)` TCP connection on every call — up to dozens of times per second for a fast-progressing job.
-
-**After:** A module-level `ConnectionPool` (max 5 connections) is shared across all `_publish_job_update()` calls in the worker process.
-
-**Trade-offs:**
-- **Advantage:** Eliminates per-call TCP handshake overhead; pool connections are reused.
-- **Disadvantage:** The pool is process-scoped. In RQ mode each work-horse subprocess is a fork of the worker process. The forked pool state is safe for Redis (connections are closed+reopened on fork by the redis-py library), so there are no cross-process connection leaks.
-
----
-
-### Job history retention
-
-**Before:** `job_runs` grew indefinitely — every completed, failed, or cancelled job remained in the table forever.
-
-**After:** `delete_old_finished_jobs(keep_days=30)` runs on every startup and deletes terminal jobs older than 30 days. Active jobs are never deleted.
-
-**Trade-offs:**
-- **Advantage:** Prevents unbounded table growth; keeps query performance stable.
-- **Disadvantage:** Job history older than 30 days is permanently lost. If longer retention is needed, adjust `keep_days` or move old rows to a separate archive table instead of deleting.
-
----
-
-## 19. ML Pipeline Improvements (Apr 2026)
-
+## 22. ML Pipeline Improvements
 This section documents new ML services and the Explorer/scoring redesign shipped in the Apr 2026 sprint.
 
 ### New Files
@@ -4366,8 +4068,7 @@ Removed: 3-layer CategoryGrid → CategoryDetail → BrowseView navigation, busi
 
 Embeds the query with the shared multilingual model, scores all taxonomy entries (clusters, keywords, NOGA codes) by cosine similarity, returns grouped results. Results with `similarity < 0.20` are filtered. Used by the Explorer search header with 400 ms debounce.
 
-## 20. SOGC Person & Auditor Graph (May 2026)
-
+## 23. SOGC Person & Auditor Graph
 Extracts structured person and auditor data from `sogc_changes` raw excerpts into a graph-ready schema.
 
 ### Tables
@@ -4415,19 +4116,9 @@ SHAB daily → preprocess_company_sogc_pub() → extract_persons_for_publication
 2. `extract_sogc_persons` (mode=all) — rebuild appearances + entities
 3. `resolve_bisher_links` — merge name-change entities via hard links
 
-### Known bugs fixed (May 2026)
+### Known bugs fixed
 
-**Bug 1 — Auditors appearing in the people list:**
-The SOGC preprocessor creates a mirrored `person_added` row for each auditor entry found within a person section of a publication. The extractor was processing this mirror row, creating bogus `SogcPersonEntity` rows for auditor firms (e.g. "PricewaterhouseCoopers AG").
-
-Fix: Added `_AUDITOR_EXCERPT_RE` in `sogc_person_extractor.py` — a multilingual regex matching Revisionsstelle/organe de révision/ufficio di revisione patterns. Applied as a `continue` guard before `_parse_person` in both extraction paths (`extract_persons_for_publication` and `run_extract_sogc_persons_batch`). Matching excerpts are skipped entirely on the person path (they are already handled by the auditor extractor).
-
-**Bug 2 — Both `is_current = True` for same person at same company:**
-`_parse_person()` naively set `is_current = True` for any non-`person_removed` change, regardless of temporal ordering. Two `person_added` rows for the same entity at the same company (years apart) both ended up with `is_current = True`.
-
-Fix: Added `_recompute_is_current_for_entities(db, entity_ids)` in `sogc_person_extractor.py`. Groups appearances by `(entity_id, company_uid)`, sorts by `pub_date` descending, then: sets `is_current = False` for any `person_removed` top row, `is_current = True` for the first non-removed row, `is_current = False` for all older rows. Called after every batch in both extraction functions and also after entity merges in `run_resolve_bisher_links` (`sogc_entity_resolver.py`).
-
-**Existing data repair:** `run_repair_is_current(db, batch_size=2000)` in `sogc_person_extractor.py` iterates all non-merged entity IDs in batches and calls `_recompute_is_current_for_entities`. Exposed as the `repair_is_current` job type via `POST /api/v1/scoring/repair-is-current`. Run once after deploying the fix.
+> Moved to [docs/history/architecture-changelog.md](docs/history/architecture-changelog.md#known-bugs-fixed-may-2026).
 
 ### Person Network API
 
@@ -4465,7 +4156,6 @@ mandates: MandateItem[]          # one per company
 |---|---|---|---|
 | `extract_sogc_persons` | `POST /api/v1/scoring/extract-sogc-persons` | api-worker | Parse sogc_changes → appearances + entities. Params: `mode` (missing\|all), `batch_size` |
 | `resolve_bisher_links` | `POST /api/v1/scoring/resolve-bisher-links` | api-worker | Merge entities linked by bisher annotations (name changes). Params: `batch_size`. Run after extract_sogc_persons. |
-| `repair_is_current` | `POST /api/v1/scoring/repair-is-current` | api-worker | Recompute `is_current` on all existing `sogc_person_appearances` in-place. One-time fix for historical data. |
 
 ### People page frontend (`people-client.tsx`)
 
@@ -4494,11 +4184,10 @@ Controls: "Past mandates" checkbox (rekeys SWR), segmented Timeline | Network to
 
 | File | Purpose |
 |---|---|
-| `app/services/registry/sogc_person_extractor.py` | Regex-based DE/FR/IT parser, bisher field parsing, entity upsert, confidence recomputation, batch job; `_AUDITOR_EXCERPT_RE` auditor skip guard; `_recompute_is_current_for_entities`; `run_repair_is_current` |
+| `app/services/registry/sogc_person_extractor.py` | Regex-based DE/FR/IT parser, bisher field parsing, entity upsert, confidence recomputation, batch job; `_AUDITOR_EXCERPT_RE` auditor skip guard; `_recompute_is_current_for_entities` |
 | `app/services/registry/sogc_entity_resolver.py` | Bisher-first entity resolution: union-find, bisher match lookup, entity merge; calls `_recompute_is_current_for_entities` after merges |
 | `app/services/jobs/job_handlers/sogc_persons.py` | Job handler for extract_sogc_persons |
 | `app/services/jobs/job_handlers/sogc_entity_resolution.py` | Job handler for resolve_bisher_links |
-| `app/services/jobs/job_handlers/sogc_repair.py` | Job handler for repair_is_current |
 | `app/api/routes/persons.py` | Person/auditor search, company-scoped endpoints, flag reporting; `GET /sogc/persons/{id}/network` ego-graph endpoint |
 | `frontend/src/lib/types.ts` | `CoDirector`, `MandateItem`, `PersonNetworkData` types |
 | `frontend/src/lib/api.ts` | `fetchPersonNetwork(entityId, params?)` |
@@ -4507,8 +4196,7 @@ Controls: "Past mandates" checkbox (rekeys SWR), segmented Timeline | Network to
 | `frontend/src/app/[locale]/app/people/[id]/page.tsx` | Server component — fetches `SogcPersonEntity` via `GET /sogc/persons/{id}`, passes to `PersonDetailClient`. |
 | `frontend/src/app/[locale]/app/people/[id]/person-detail-client.tsx` | Full-page person profile: dark slate-900 hero header (name, hometown, confidence, verified, identity notes, LinkedIn), role-breakdown stats strip, `TenureTimeline` (full-width Gantt), `NetworkGraph` (1100×620 SVG, wider radial layout), Timeline/Network toggle + Past checkbox. |
 
-## 21. SIMAP Public Procurement Import (Jun 2026)
-
+## 24. SIMAP Public Procurement Import
 Imports contract award notices from [simap.ch](https://www.simap.ch) — Switzerland's public procurement platform. Enriches company profiles with a high-intent signal: companies that win public contracts are active, financially healthy, and qualified in their domain.
 
 ### API
@@ -4568,8 +4256,7 @@ Migration: `alembic/versions/0096_add_simap_awards.py`
 | `app/clients/simap_archive_client.py` | HTTP client for archiv.simap.ch: `search_archive_awards()` (POST /api/search with `type_cd_ob`, date params) and `get_archive_detail()` (GET /api/detail?meldungsnummer={id}) |
 | `app/services/registry/simap_archive_import.py` | Import service for pre-2024 archive: paginates 116k OB02 records, de-dupes by projectid (DE>FR>IT), fuzzy-matches contractor name+zip to companies via pg_trgm; IDs prefixed "arch-" |
 
-## 22. Security Hardening Pass (Jun 2026)
-
+## 25. Security Hardening Pass
 Implemented findings from a security audit. All changes pending user review — see [roadmap.md](roadmap.md).
 
 - **Control-plane access:** scoped `ubuntu` passwordless sudo to a short command allowlist (§14); added `pam_access` restricting SSH/sudo to `admin_cidrs`.

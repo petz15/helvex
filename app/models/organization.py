@@ -1,3 +1,5 @@
+"""ORM model for organizations: tenant with tier, credit balance, subscription and payment state."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone

@@ -1,3 +1,5 @@
+"""ORM model for billing_tiers: subscription tiers with feature gates and top-up bonus percentages."""
+
 from __future__ import annotations
 
 from sqlalchemy import Boolean, Float, Integer, String, Text

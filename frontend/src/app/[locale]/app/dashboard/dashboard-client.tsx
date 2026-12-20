@@ -13,16 +13,6 @@ import { useApiErrorHandler } from "@/lib/use-api-error";
 import { getExportLimit } from "@/lib/entitlements";
 import type { Company, CompanyFilters, CompanyStats } from "@/lib/types";
 
-function buildExportUrl(filters: CompanyFilters): string {
-  const params = new URLSearchParams();
-  const rest: Record<string, unknown> = { ...filters };
-  delete rest.page;
-  delete rest.page_size;
-  for (const [k, v] of Object.entries(rest)) {
-    if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
-  }
-  return `/api/v1/companies/export.csv?${params.toString()}`;
-}
 
 interface DashboardClientProps {
   initialCantons: string[];
@@ -182,18 +172,6 @@ export function DashboardClient({ initialCantons, initialStats, initialFilters }
                 {queueingExport ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
                 {t.queueExport}
               </button>
-              <a
-                href={exportBlocked ? undefined : buildExportUrl(filters)}
-                download={exportBlocked ? undefined : true}
-                className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border transition-colors ${
-                  exportBlocked
-                    ? "text-slate-300 border-slate-200 bg-slate-100 cursor-not-allowed pointer-events-none"
-                    : "text-slate-500 hover:text-slate-700 border-slate-200 hover:bg-white"
-                }`}
-                title={exportBlocked ? `Your current plan allows up to ${exportLimit.toLocaleString()} rows per CSV export.` : undefined}
-              >
-                <Download size={12} /> {t.exportCsv.replace("{count}", String(page?.total ?? 0))}
-              </a>
             </div>
           </div>
           {exportBlocked && (

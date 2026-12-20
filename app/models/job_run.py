@@ -1,3 +1,5 @@
+"""ORM model for job_runs: the job queue row (status, params, progress, heartbeat, dedup_key, pause_reason)."""
+
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func

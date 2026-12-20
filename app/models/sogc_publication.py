@@ -1,3 +1,5 @@
+"""ORM model for sogc_publications: SOGC/SHAB publications per company."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func

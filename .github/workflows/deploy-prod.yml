@@ -2,7 +2,9 @@ name: Deploy Prod
 
 on:
   push:
-    branches: ['**']
+    # Only these branches may deploy via commit tags. Agent/feature branches
+    # (agent/**, claude/**, copilot/**, renovate/**) can never trigger prod.
+    branches: [main, prod_init]
   workflow_dispatch:
     inputs:
       deploy_mode:

@@ -1,6 +1,7 @@
 """Shared pytest fixtures for the test suite."""
 
 import contextlib
+import os
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -30,13 +31,20 @@ _TEST_USER = UserModel(
 # In-memory SQLite engine for tests (no real PostgreSQL needed)
 # ---------------------------------------------------------------------------
 
-SQLALCHEMY_TEST_DATABASE_URL = "sqlite://"
+# TEST_DATABASE_URL (e.g. postgresql+psycopg2://...) runs the suite against a real
+# Postgres; used by the nightly .github/workflows/postgres-tests.yml.
+SQLALCHEMY_TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite://")
 
-_engine = create_engine(
-    SQLALCHEMY_TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
+if SQLALCHEMY_TEST_DATABASE_URL.startswith("sqlite"):
+    _engine = create_engine(
+        SQLALCHEMY_TEST_DATABASE_URL,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+else:
+    _engine = create_engine(SQLALCHEMY_TEST_DATABASE_URL)
+    with _engine.begin() as _conn:
+        _conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
 
 

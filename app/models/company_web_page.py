@@ -1,3 +1,5 @@
+"""ORM model for company_web_pages: site page inventory (crawled and discovered), page type and extraction flag."""
+
 from __future__ import annotations
 
 from datetime import datetime

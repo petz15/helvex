@@ -1683,10 +1683,7 @@ export async function enqueueCSVExport(filters: import("./types").CompanyFilters
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(rest),
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail ?? "Failed to queue CSV export");
-  }
+  if (!res.ok) await _handleErrorResponse(res);  // ApiError → 402/429 get the shared notifications
   return res.json();
 }
 
@@ -2365,7 +2362,7 @@ export async function crawlerReextract(): Promise<{ flagged: number; job_id: num
 
 /** Phase B in a real browser — drains companies the HTTP content crawl escalated. */
 export async function crawlerCrawlContentPlaywright(): Promise<{ job_id: number; status: string }> {
-  const res = await fetch("/api/v1/admin/jobs/crawler/crawl-content-playwright", {
+  const res = await fetch("/api/v1/crawler/crawl-content-playwright", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -2377,7 +2374,7 @@ export async function crawlerCrawlContentPlaywright(): Promise<{ job_id: number;
 
 /** Paid ScrapingDog tier — only for companies that already defeated Playwright. */
 export async function crawlerCrawlExternal(limit = 100): Promise<{ job_id: number; status: string }> {
-  const res = await fetch("/api/v1/admin/jobs/crawler/crawl-external", {
+  const res = await fetch("/api/v1/crawler/crawl-external", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -2391,25 +2388,13 @@ export async function crawlerCrawlExternal(limit = 100): Promise<{ job_id: numbe
 export async function cleanupJobRuns(
   opts?: { retention_days?: number; keep_per_type?: number; dry_run?: boolean },
 ): Promise<{ job_id: number; status: string }> {
-  const res = await fetch("/api/v1/admin/jobs/maintenance/cleanup-job-runs", {
+  const res = await fetch("/api/v1/maintenance/cleanup-job-runs", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(opts ?? {}),
   });
   if (!res.ok) throw new Error("Failed to enqueue job-history cleanup");
-  return res.json();
-}
-
-/** Re-open identity resolution for companies retired while candidates remained. */
-export async function crawlerReopenIdentity(): Promise<{ job_id: number; status: string }> {
-  const res = await fetch("/api/v1/admin/jobs/crawler/reopen-identity", {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
-  });
-  if (!res.ok) throw new Error("Failed to enqueue reopen-identity job");
   return res.json();
 }
 
@@ -2436,7 +2421,7 @@ export async function crawlerDirectoryCrawl(params?: {
   limit?: number | null;
   rerun?: boolean;
 }): Promise<{ job_id: number; status: string }> {
-  const res = await fetch("/api/v1/admin/jobs/crawler/directory-crawl", {
+  const res = await fetch("/api/v1/crawler/directory-crawl", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -2449,7 +2434,7 @@ export async function crawlerDirectoryCrawl(params?: {
 export async function crawlerDiscoverDirectoryDomains(params?: {
   min_companies?: number;
 }): Promise<{ job_id: number; status: string }> {
-  const res = await fetch("/api/v1/admin/jobs/crawler/discover-directory-domains", {
+  const res = await fetch("/api/v1/crawler/discover-directory-domains", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -2509,7 +2494,7 @@ export async function fetchCandidateDomainStats(minCompanies = 30): Promise<Cand
 }
 
 export async function blockDomain(domain: string): Promise<void> {
-  const res = await fetch("/api/v1/settings/google-directory-domains", {
+  const res = await fetch("/api/v1/google-directory-domains", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

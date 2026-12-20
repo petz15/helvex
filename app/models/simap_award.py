@@ -1,3 +1,5 @@
+"""ORM model for simap_awards: public tender awards imported from SIMAP."""
+
 from datetime import date, datetime
 
 from sqlalchemy import Date, DateTime, Integer, Numeric, String, Text, func

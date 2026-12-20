@@ -1,3 +1,5 @@
+"""ORM model for job_run_events: log lines emitted by a running job."""
+
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func

@@ -1,3 +1,5 @@
+"""Imports every ORM model so Base.metadata knows all tables (used by Alembic and app.database)."""
+
 from app.models.activity_log import ActivityLog
 from app.models.app_setting import AppSetting
 from app.models.audit_log import AuditLog

@@ -1,3 +1,7 @@
+"""FastAPI app factory: middleware (auth gate, security headers, metrics), router mounting, lifespan (migrations,
+settings seed, job recovery, worker start) and the nightly schedulers that enqueue jobs.
+"""
+
 import asyncio
 import logging
 import os

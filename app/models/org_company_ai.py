@@ -1,3 +1,5 @@
+"""ORM model for org_company_ai: org-level AI classification result per company (ai_score, ai_data)."""
+
 from __future__ import annotations
 
 from datetime import datetime

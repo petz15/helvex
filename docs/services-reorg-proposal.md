@@ -66,5 +66,5 @@ Job routing is pure config, not code: all pods poll the one `job_runs` table and
 `JOB_TYPE_WHITELIST`/`JOB_TYPE_BLACKLIST` (`app/services/jobs/job_worker.py`). The ml-worker runs
 the `helvex-ml` image (`Dockerfile.ml` → `Dockerfile.ml-base`) which bundles
 sentence-transformers/torch + spaCy models + geocoding DB; the main `helvex-app` image omits
-them. So ML job types *must* run on ml-worker. See ARCHITECTURE.md §16 "Pod topology" and the
+them. So ML job types *must* run on ml-worker. See ARCHITECTURE.md §17 "Pod topology" and the
 image table for the authoritative description.

@@ -1,3 +1,6 @@
+"""ORM model for google_directory_domains: domains treated as directories (not company websites) in search scoring.
+"""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Integer, String, func

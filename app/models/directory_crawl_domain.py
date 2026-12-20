@@ -1,3 +1,5 @@
+"""ORM model for directory_crawl_domains: managed list of business-directory sites to crawl."""
+
 from __future__ import annotations
 
 from datetime import datetime

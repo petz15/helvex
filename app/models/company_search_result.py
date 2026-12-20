@@ -1,3 +1,5 @@
+"""ORM model for company_search_results: raw Serper/ScrapingDog search hits per company."""
+
 from __future__ import annotations
 
 from datetime import datetime

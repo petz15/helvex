@@ -1,3 +1,5 @@
+"""Company notes (notes): get, list per company, create, update, delete."""
+
 from sqlalchemy.orm import Session
 
 from app.models.note import Note

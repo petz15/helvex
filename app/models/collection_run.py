@@ -1,3 +1,5 @@
+"""ORM model for collection_runs: progress checkpoints of register import runs."""
+
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func

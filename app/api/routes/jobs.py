@@ -1508,32 +1508,6 @@ def trigger_shab_archive(
     return JobOut.from_orm_obj(job)
 
 
-class LinkSogcStubsBody(BaseModel):
-    batch_size: int = 500
-
-
-@router.post("/collection/link-sogc-stubs", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
-def trigger_link_sogc_stubs(
-    body: LinkSogcStubsBody,
-    request: Request,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_superadmin),
-):
-    """Back-fill company_id on sogc_publications/sogc_person_appearances from existing data.
-
-    Creates shab_stub Company rows for UIDs not yet in the companies table.
-    No API calls — works entirely from already-imported sogc_publications rows.
-    """
-    job = _enqueue_or_http_error(
-        request,
-        job_type="link_sogc_stubs",
-        label="Link SOGC stubs from existing publications",
-        params={"batch_size": body.batch_size},
-        db=db,
-    )
-    return JobOut.from_orm_obj(job)
-
-
 class ResolveShabOldUidsBody(BaseModel):
     batch_size: int = 200
     max_lookups: int | None = None   # cap reverse-Search API calls per run (rate ~17/min); None = unlimited
@@ -1559,41 +1533,6 @@ def trigger_resolve_shab_old_uids(
         job_type="resolve_shab_old_uids",
         label="Resolve SHAB old-UID publications (reverse UID Search)",
         params={"batch_size": body.batch_size, "max_lookups": body.max_lookups},
-        db=db,
-    )
-    return JobOut.from_orm_obj(job)
-
-
-class BackfillShabOldUidExtractionBody(BaseModel):
-    batch_size: int = 500
-    pdf_workers: int = 8
-    request_delay: float = 0.5
-
-
-@router.post("/collection/backfill-shab-old-uid-extraction", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
-def trigger_backfill_shab_old_uid_extraction(
-    body: BackfillShabOldUidExtractionBody,
-    request: Request,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_superadmin),
-):
-    """Re-extract old_uid/uid for publications whose raw_json never captured one.
-
-    Targeted repair pass (not a full historical re-import): re-fetches only the
-    specific PDFs behind publications with neither an extracted_uid nor an
-    extracted_old_uid/ch_number, re-runs the current extraction, and updates
-    raw_json. No UID SOAP calls — safe to run alongside uid_import/uid_detail/
-    resolve_shab_old_uids.
-    """
-    job = _enqueue_or_http_error(
-        request,
-        job_type="backfill_shab_old_uid_extraction",
-        label="Backfill SHAB old-UID text extraction",
-        params={
-            "batch_size": body.batch_size,
-            "pdf_workers": body.pdf_workers,
-            "request_delay": body.request_delay,
-        },
         db=db,
     )
     return JobOut.from_orm_obj(job)
@@ -1684,32 +1623,6 @@ def trigger_resolve_bisher_links(
     return JobOut.from_orm_obj(job)
 
 
-@router.post(
-    "/scoring/repair-is-current",
-    response_model=JobOut,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-def trigger_repair_is_current(
-    request: Request,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_superadmin),
-):
-    """Fix is_current flags on existing sogc_person_appearances in-place.
-
-    Corrects rows where multiple non-removed appearances for the same person
-    at the same company were all marked is_current=True.  Only the most recent
-    one per (entity, company) group is set True; all earlier ones become False.
-    """
-    job = _enqueue_or_http_error(
-        request,
-        job_type="repair_is_current",
-        label="Repair SOGC is_current flags",
-        params={},
-        db=db,
-    )
-    return JobOut.from_orm_obj(job)
-
-
 @router.get("/cantons")
 def list_cantons():
     return {"cantons": SWISS_CANTONS}
@@ -1742,6 +1655,27 @@ class CSVExportBody(BaseModel):
     exclude_noga_label: str | None = None
     exclude_noga_level: str | None = None
     active_only: bool = True
+    # Every other filter the company list (`GET /companies/`) accepts, under the same names.
+    # Without them, Pydantic dropped these silently and the export ignored the user's filter.
+    max_web_score: int | None = None
+    max_flex_score: int | None = None
+    max_ai_score: int | None = None
+    min_combined_score: int | None = None
+    max_combined_score: int | None = None
+    ai_category: str | None = None
+    exclude_tfidf_cluster: str | None = None
+    exclude_purpose_keywords: str | None = None
+    exclude_ai_category: str | None = None
+    status: str | None = None
+    has_website: bool | None = None
+    legal_form: str | None = None
+    registered_after: str | None = None
+    registered_before: str | None = None
+    sogc_after: str | None = None
+    sogc_before: str | None = None
+    shab_type: str | None = None
+    business_model: str | None = None
+    purpose_language: str | None = None
 
 
 class CSVExportStatusOut(BaseModel):
@@ -1842,6 +1776,13 @@ def enqueue_csv_export(
         user_id=current_user.id,
         credit_deduction=_csv_deduction,
     )
+    from app.services.notifications.activity import log_activity
+    log_activity(
+        db, action="company_exported",
+        user_id=current_user.id, org_id=current_user.org_id,
+        meta={"job_id": job.id, "filters": {k: v for k, v in params.items() if v is not None}},
+    )
+    db.commit()
     return JobOut.from_orm_obj(job)
 
 
@@ -2111,35 +2052,6 @@ class CleanupJobRunsBody(BaseModel):
     retention_days: int = 30
     keep_per_type: int = 20
     dry_run: bool = False
-
-
-class ReopenIdentityBody(BaseModel):
-    purge: bool = True          # reject non-page (PDF/asset) candidates first
-    batch_size: int = 500
-    limit: int | None = None    # None = every eligible company
-
-
-@router.post("/crawler/reopen-identity", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
-def trigger_reopen_identity(
-    body: ReopenIdentityBody,
-    request: Request,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_superadmin),
-):
-    """Re-open identity resolution for companies retired with candidates left.
-
-    Every identity write path is gated on `crawl_phase='identity'`, so a company
-    retired by `mark_phase_done` can never benefit from a later extractor fix.
-    This is the remediation path after fixing one.
-    """
-    job = _enqueue_or_http_error(
-        request,
-        job_type="reopen_identity",
-        label="Reopen identity resolution" + ("" if body.purge else " (no candidate purge)"),
-        params=body.model_dump(),
-        db=db,
-    )
-    return JobOut.from_orm_obj(job)
 
 
 @router.post("/maintenance/cleanup-job-runs", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)

@@ -2,7 +2,8 @@ name: Deploy Dev
 
 on:
   push:
-    branches: ['**']
+    # Autonomous-agent and bot branches never deploy, even with [deploy-dev].
+    branches: ['**', '!agent/**', '!claude/**', '!copilot/**', '!renovate/**']
 
 jobs:
   changes:
@@ -190,6 +191,8 @@ jobs:
       !contains(needs.*.result, 'cancelled') &&
       contains(github.event.head_commit.message, '[deploy-dev]')
     runs-on: helvex-dev
+    # Required reviewer (GitHub → Settings → Environments → dev) gates every dev deploy.
+    environment: dev
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
 

@@ -1,3 +1,5 @@
+"""Users and OAuth accounts: password hashing, lookup, creation, email verification, personal-org bootstrap."""
+
 import base64
 import hashlib
 import re

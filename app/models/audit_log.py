@@ -1,3 +1,5 @@
+"""ORM model for audit_log: who changed which company field or performed which admin action."""
+
 from datetime import datetime, timezone
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text

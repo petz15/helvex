@@ -1,4 +1,4 @@
-"""Handlers for shab_archive and link_sogc_stubs job types."""
+"""Handlers for shab_archive and resolve_shab_old_uids job types."""
 
 from __future__ import annotations
 
@@ -143,42 +143,6 @@ def handle_shab_archive(ctx: JobContext) -> tuple[dict, str]:
     return {}, "No mode selected"
 
 
-def handle_link_sogc_stubs(ctx: JobContext) -> tuple[dict, str]:
-    from app.services.registry.shab_archive_import import run_link_sogc_stubs
-
-    batch_size = int(ctx.params.get("batch_size", 500))
-
-    def _progress(done: int, total: int | None, _stats: dict) -> None:
-        ctx.assert_not_cancelled()
-        total_str = f"/{total:,}" if total is not None else ""
-        msg = (
-            f"{done:,}{total_str} UIDs — "
-            f"{_stats.get('stubs_created', 0)} stubs, "
-            f"{_stats.get('publications_linked', 0)} pubs linked, "
-            f"{_stats.get('appearances_linked', 0)} appearances linked"
-            + (f", {len(_stats.get('errors', []))} errors" if _stats.get('errors') else "")
-        )
-        ctx.progress(done, total, _stats, msg)
-
-    stats = run_link_sogc_stubs(
-        ctx.db,
-        batch_size=batch_size,
-        progress_cb=_progress,
-        status_cb=lambda m: ctx.status_with_stats(m),
-        abort_cb=ctx.assert_not_cancelled,
-    )
-
-    done_msg = (
-        f"Done — {stats['uids_scanned']:,} UIDs scanned, "
-        f"{stats['stubs_created']} stubs created, "
-        f"{stats['publications_linked']:,} publications linked, "
-        f"{stats['appearances_linked']:,} appearances linked"
-    )
-    if stats["errors"]:
-        done_msg += f", {len(stats['errors'])} errors"
-    return stats, done_msg
-
-
 def handle_resolve_shab_old_uids(ctx: JobContext) -> tuple[dict, str]:
     """Resolve pre-2014 SHAB publications that reference an OLD cantonal HR number.
 
@@ -244,53 +208,4 @@ def handle_resolve_shab_old_uids(ctx: JobContext) -> tuple[dict, str]:
     )
     if stats["api_errors"]:
         done_msg += f", {stats['api_errors']} API errors"
-    return stats, done_msg
-
-
-def handle_backfill_shab_old_uid_extraction(ctx: JobContext) -> tuple[dict, str]:
-    """Re-extract old_uid/uid for publications whose raw_json never captured one.
-
-    Targeted repair pass, not a full historical re-import — re-fetches only the
-    specific PDFs (or PDF-days) behind publications that have neither an
-    extracted_uid nor an extracted_old_uid/ch_number at all, so resolve_shab_old_uids
-    never even gets a chance to attempt them. No UID SOAP calls; safe to run
-    alongside uid_import/uid_detail/resolve_shab_old_uids.
-    """
-    from app.services.registry.shab_archive_import import backfill_shab_old_uid_extraction
-
-    batch_size = int(ctx.params.get("batch_size", 500))
-    pdf_workers = int(ctx.params.get("pdf_workers", 8))
-    request_delay = float(ctx.params.get("request_delay", 0.5))
-
-    def _progress(done: int, total: int, _stats: dict) -> None:
-        ctx.assert_not_cancelled()
-        msg = (
-            f"{done:,}/{total or '?':,} — "
-            f"{_stats.get('candidates_found', 0):,} candidates, "
-            f"{_stats.get('identifiers_recovered', 0):,} recovered "
-            f"({_stats.get('linked_local', 0):,} linked), "
-            f"{_stats.get('still_missing', 0):,} still missing"
-            + (f", {len(_stats.get('errors', []))} errors" if _stats.get('errors') else "")
-        )
-        ctx.progress(done, total or 0, _stats, msg)
-
-    stats = backfill_shab_old_uid_extraction(
-        ctx.db,
-        batch_size=batch_size,
-        pdf_workers=pdf_workers,
-        request_delay=request_delay,
-        progress_cb=_progress,
-        status_cb=lambda m: ctx.status_with_stats(m),
-        abort_cb=ctx.assert_not_cancelled,
-    )
-
-    done_msg = (
-        f"Done — {stats['pubs_scanned']:,} pubs scanned, {stats['candidates_found']:,} candidates "
-        f"({stats['mode_b_refetched']:,} Mode B PDFs, {stats['mode_a_days_refetched']:,} Mode A days), "
-        f"{stats['identifiers_recovered']:,} identifiers recovered, "
-        f"{stats['linked_local']:,} linked ({stats.get('stubs_created', 0)} stubs), "
-        f"{stats['still_missing']:,} still missing"
-    )
-    if stats["errors"]:
-        done_msg += f", {len(stats['errors'])} errors"
     return stats, done_msg

@@ -1,3 +1,6 @@
+"""Purpose-text boilerplate patterns (boilerplate_patterns) and auto-discovered candidates (boilerplate_candidates).
+"""
+
 import re
 import time
 

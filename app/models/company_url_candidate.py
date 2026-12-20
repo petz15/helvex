@@ -1,3 +1,5 @@
+"""ORM model for company_url_candidates: candidate website domains per company, with selection state."""
+
 from __future__ import annotations
 
 from datetime import datetime

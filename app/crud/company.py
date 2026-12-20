@@ -1,3 +1,7 @@
+"""Company queries over the 700k-row companies table: get, filtered list/count (_apply_filters), stats,
+create/update, bulk status and tags, keyword/cluster search.
+"""
+
 import logging
 from collections import Counter
 from datetime import date

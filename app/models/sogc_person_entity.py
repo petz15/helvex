@@ -1,3 +1,5 @@
+"""ORM model for sogc_person_entities: deduplicated person identity (normalized_key, merged_into_id)."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func

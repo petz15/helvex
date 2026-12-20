@@ -1,0 +1,48 @@
+name: Claude review
+
+# Automatic Claude code review on agent PRs (branches agent/**).
+# Needs: the Claude GitHub App installed on the repo, and the repo secret
+# CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` locally; it bills your subscription).
+# Human PRs can request a review by commenting "@claude review".
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  id-token: write
+
+jobs:
+  review:
+    if: |
+      (github.event_name == 'pull_request' &&
+       startsWith(github.head_ref, 'agent/') &&
+       !github.event.pull_request.draft) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       contains(github.event.comment.body, '@claude review') &&
+       github.event.comment.author_association == 'OWNER')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
+
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Review this pull request for correctness bugs, using CLAUDE.md, the folder CLAUDE.md files
+            and docs/REVIEW_GUIDE.md as the rules. Focus on:
+            - behavior changes in a PR that claims none
+            - loading all companies at once (700k rows), missing batching
+            - job system invariants (claim statement, heartbeat/recovery pair, JOB_HANDLERS + pod whitelists, dedup)
+            - API shape changes not mirrored in the frontend
+            - unsafe migrations, billing/credit or auth changes
+            Post findings as inline comments, most severe first. No style nits. If nothing is wrong, say so in one line.
+          claude_args: "--max-turns 30"

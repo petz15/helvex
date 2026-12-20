@@ -1,4 +1,53 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(pytest:*)",
+      "Bash(python -m pytest:*)",
+      "Bash(python -m ruff check:*)",
+      "Bash(ruff check:*)",
+      "Bash(python scripts/doc_lint.py:*)",
+      "Bash(python scripts/gen_arch_docs.py:*)",
+      "Bash(npm ci)",
+      "Bash(npm run lint:*)",
+      "Bash(npm run build:*)",
+      "Bash(alembic history:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)"
+    ],
+    "ask": [
+      "Bash(kubectl:*)",
+      "Bash(helm:*)",
+      "Bash(helmfile:*)",
+      "Bash(terraform:*)",
+      "Bash(alembic upgrade:*)",
+      "Bash(alembic downgrade:*)",
+      "Bash(alembic revision:*)",
+      "Bash(gh pr merge:*)",
+      "Edit(/alembic/versions/**)",
+      "Write(/alembic/versions/**)",
+      "Edit(/app/services/billing/**)",
+      "Write(/app/services/billing/**)",
+      "Edit(/app/auth.py)",
+      "Edit(/infra/**)",
+      "Write(/infra/**)",
+      "Edit(/.github/workflows/**)",
+      "Write(/.github/workflows/**)"
+    ],
+    "deny": [
+      "Read(/.env)",
+      "Read(/.env.dev)",
+      "Read(/.env.prod)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push origin main:*)",
+      "Bash(git push origin prod_init:*)",
+      "Bash(git push origin HEAD:main:*)",
+      "Bash(git push origin HEAD:prod_init:*)"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {
@@ -6,8 +55,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat >/dev/null || true; git rev-parse --git-dir >/dev/null 2>&1 && code-review-graph update --skip-flows --repo \"C:/D/coding_projects/zefix_analyzer\" || true",
+            "command": "cat >/dev/null || true; git rev-parse --git-dir >/dev/null 2>&1 && code-review-graph update --skip-flows --repo \"$CLAUDE_PROJECT_DIR\" || true",
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-gate.sh\"",
+            "timeout": 600
           }
         ]
       }
@@ -18,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat >/dev/null || true; git rev-parse --git-dir >/dev/null 2>&1 && code-review-graph status --repo \"C:/D/coding_projects/zefix_analyzer\" || echo 'Not a git repo, skipping'",
+            "command": "cat >/dev/null || true; git rev-parse --git-dir >/dev/null 2>&1 && code-review-graph status --repo \"$CLAUDE_PROJECT_DIR\" || echo 'Not a git repo, skipping'",
             "timeout": 10
           }
         ]

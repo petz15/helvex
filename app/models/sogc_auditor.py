@@ -1,3 +1,5 @@
+"""ORM model for sogc_auditors: auditor appointments parsed from SOGC publications."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func

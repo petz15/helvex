@@ -1,3 +1,7 @@
+"""ORM model for sogc_person_appearances: one person mentioned in one publication, with role and parsed bisher
+fields.
+"""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func

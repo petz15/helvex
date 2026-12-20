@@ -1,3 +1,5 @@
+"""ORM model for tfidf_stopwords: terms excluded from TF-IDF clustering."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Integer, String, func

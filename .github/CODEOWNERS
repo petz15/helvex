@@ -1,0 +1,12 @@
+# High-risk paths: a code-owner review is required when branch protection has
+# "Require review from Code Owners" enabled.
+/alembic/versions/                  @petz15
+/app/services/billing/              @petz15
+/app/auth.py                        @petz15
+/app/crud/job_run.py                @petz15
+/app/services/jobs/job_worker.py    @petz15
+/infra/                             @petz15
+/.github/                           @petz15
+/.claude/settings.json              @petz15
+/.claude/hooks/                     @petz15
+/CLAUDE.md                          @petz15

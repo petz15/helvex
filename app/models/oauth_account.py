@@ -1,3 +1,5 @@
+"""ORM model for oauth_accounts: Google/LinkedIn identities linked to a user."""
+
 from datetime import datetime, timezone
 
 from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint

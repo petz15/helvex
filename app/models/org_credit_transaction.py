@@ -1,3 +1,5 @@
+"""ORM model for org_credit_transactions: credit ledger rows with before/after balances."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone

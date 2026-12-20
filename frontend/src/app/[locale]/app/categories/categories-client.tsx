@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import useSWR from "swr";
-import { ChevronRight, ChevronDown, Download, ThumbsDown, Search } from "lucide-react";
+import { ChevronRight, ChevronDown, ThumbsDown, Search } from "lucide-react";
 import { formatClusterLabel } from "@/lib/utils";
 import {
   BarChart,
@@ -16,6 +16,8 @@ import {
 import { cn } from "@/lib/utils";
 import { fetchTaxonomy, fetchNogaHierarchy, fetchCurrentUser, fetchOrgSettings, saveOrgWorkspaceSettings, type NogaNode } from "@/lib/api";
 import { useI18n } from "@/i18n/context";
+import { QueueExportButton } from "@/components/queue-export-button";
+import type { CompanyFilters } from "@/lib/types";
 
 // ── Colour helpers ────────────────────────────────────────────────────────────
 
@@ -84,13 +86,11 @@ function ExportButton({ filterKey, filterValue, label }: { filterKey: string; fi
   const { dict } = useI18n();
   const t = dict.app.categories;
   return (
-    <a
-      href={`/api/v1/companies/export.csv?${filterKey}=${encodeURIComponent(filterValue)}`}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+    <QueueExportButton
+      filters={{ [filterKey]: filterValue } as CompanyFilters}
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors disabled:opacity-50"
       title={t.exportAs.replace("{label}", label)}
-    >
-      <Download size={11} />
-    </a>
+    />
   );
 }
 

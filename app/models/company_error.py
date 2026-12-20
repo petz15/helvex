@@ -1,3 +1,5 @@
+"""ORM model for company_errors: pipeline failures per company, shown in the admin error centre."""
+
 from __future__ import annotations
 
 from datetime import datetime

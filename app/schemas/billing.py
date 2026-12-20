@@ -1,3 +1,5 @@
+"""Pydantic DTOs for billing addresses and tiers."""
+
 from __future__ import annotations
 
 from pydantic import BaseModel

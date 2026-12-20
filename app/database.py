@@ -1,3 +1,7 @@
+"""SQLAlchemy engine, SessionLocal, declarative Base and the get_db dependency. Imports app.models to register
+mappers.
+"""
+
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, sessionmaker

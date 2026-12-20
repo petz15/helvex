@@ -1,3 +1,5 @@
+"""ORM model for sogc_corporate_roles: companies holding roles in other companies (CHE present, not auditors)."""
+
 from __future__ import annotations
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func

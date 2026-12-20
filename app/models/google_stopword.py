@@ -1,3 +1,5 @@
+"""ORM model for google_stopwords: terms ignored when matching search results to companies."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Integer, String, func

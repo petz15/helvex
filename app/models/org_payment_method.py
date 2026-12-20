@@ -1,3 +1,5 @@
+"""ORM model for org_payment_methods: saved payment aliases available to an organisation."""
+
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column

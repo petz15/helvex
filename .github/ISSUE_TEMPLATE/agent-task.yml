@@ -1,0 +1,64 @@
+name: Agent task
+description: A scoped task an autonomous Claude agent can pick up. Add the `agent-ready` label when it is fully specified.
+labels: [agent-task]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: One or two sentences. What should be true when this is done?
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Refactor (no behavior change)
+        - Bug fix
+        - Small feature
+        - Tests only
+        - Docs only
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable statements. Include the test that must exist or pass.
+      placeholder: |
+        - [ ] `pytest tests/test_x.py::test_y` covers ...
+        - [ ] Endpoint returns the same JSON as before
+    validations:
+      required: true
+  - type: textarea
+    id: in_scope
+    attributes:
+      label: Files / areas in scope
+      placeholder: app/services/scoring/scoring.py, tests/test_scoring.py
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope (do not touch)
+      value: |
+        - DB schema / alembic/versions
+        - billing, auth, job claim/heartbeat
+        - API response shapes used by the frontend
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk
+      description: High-risk tasks need a human reviewer on every PR and usually a `needs-human` label.
+      options:
+        - Low (docs, tests, isolated refactor)
+        - Medium (service logic, frontend)
+        - High (jobs, data model, money, auth)
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context / pointers
+      description: Related arc42 chapter, ARCHITECTURE.md section, prior PRs, prompt from docs/refactor/PROMPTS.md.

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import {
-  Search, X, Download, Wand2, ChevronRight, Sparkles, Target,
+  Search, X, Wand2, ChevronRight, Sparkles, Target,
   TrendingUp, Building2, SlidersHorizontal, ChevronLeft, AlertTriangle, Loader2,
 } from "lucide-react";
 import { CompanyTable } from "@/components/dashboard/company-table";
@@ -21,6 +21,7 @@ import type { Company, CompanyFilters, CompanyStats } from "@/lib/types";
 import { cn, formatClusterLabel } from "@/lib/utils";
 import { getExportLimit } from "@/lib/entitlements";
 import { useI18n } from "@/i18n/context";
+import { QueueExportButton } from "@/components/queue-export-button";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -33,16 +34,6 @@ const LANGUAGE_CHIPS = [
   { value: "en", label: "EN" },
 ];
 
-function buildExportUrl(filters: CompanyFilters): string {
-  const params = new URLSearchParams();
-  const rest: Record<string, unknown> = { ...filters };
-  delete rest.page;
-  delete rest.page_size;
-  for (const [k, v] of Object.entries(rest)) {
-    if (v !== undefined && v !== null && v !== "") params.set(k, String(v));
-  }
-  return `/api/v1/companies/export.csv?${params.toString()}`;
-}
 
 // ── SetupGateBanner ───────────────────────────────────────────────────────────
 
@@ -927,13 +918,7 @@ function ExplorerPage({ initialCantons, initialStats, locale }: ExplorerPageProp
             </div>
             <div className="flex items-center gap-2">
               {!purposeHits && (
-                <a
-                  href={buildExportUrl(filters)}
-                  target="_blank"
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs border border-slate-200 bg-white text-slate-600 hover:border-slate-300 transition-colors"
-                >
-                  <Download size={11} /> {t.exportCsv}
-                </a>
+                <QueueExportButton filters={filters} label={t.exportCsv} className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs border border-slate-200 bg-white text-slate-600 hover:border-slate-300 transition-colors" />
               )}
             </div>
           </div>

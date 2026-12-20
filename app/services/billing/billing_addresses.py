@@ -1,3 +1,5 @@
+"""Billing address book stored as JSON on the user: parse, normalise, serialise, pick the default."""
+
 from __future__ import annotations
 
 import json

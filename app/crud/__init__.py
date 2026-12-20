@@ -1,3 +1,5 @@
+"""CRUD facade: re-exports the DB-access functions of every crud submodule, so callers can use `crud.<fn>`."""
+
 from app.crud.app_setting import get_all_settings, get_effective_setting, get_effective_settings_batch, get_setting, seed_defaults, set_setting
 from app.crud.security_event import (
     get_active_throttle_until,

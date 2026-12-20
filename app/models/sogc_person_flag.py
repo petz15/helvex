@@ -1,3 +1,5 @@
+"""ORM model for sogc_person_flags: user-reported should_merge / should_split identity issues."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func

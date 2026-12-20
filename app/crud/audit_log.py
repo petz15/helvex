@@ -1,3 +1,5 @@
+"""Audit trail (audit_log): record company field changes and admin actions, and list them per company or recently."""
+
 from sqlalchemy.orm import Session
 
 from app.models.audit_log import AuditLog

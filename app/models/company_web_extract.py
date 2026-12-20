@@ -1,3 +1,7 @@
+"""ORM model for company_web_extract: facts extracted from a crawled website (UID, contacts, team, services, evidence
+ledger, identity category).
+"""
+
 from __future__ import annotations
 
 from datetime import datetime

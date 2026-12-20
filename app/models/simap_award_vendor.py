@@ -1,3 +1,5 @@
+"""ORM model for simap_award_vendors: winning vendors of a SIMAP award, linked to companies by UID."""
+
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, func

@@ -1,0 +1,939 @@
+<title>Helvex Architecture Map</title>
+<meta name="description" content="Interactive current-state architecture of the Helvex backend, generated from the code.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: sticky tab bar over one working view at a time; graph views are canvas + detail panel. */
+:root {
+  --bg: #f4f5f8; --surface: #ffffff; --surface-2: #eceff4; --line: #d6dbe4;
+  --fg: #131720; --fg-2: #485062; --fg-3: #6f7889; --accent: #2a78d6;
+  /* architecture layers, low → high (fixed categorical order) */
+  --l0: #2a78d6; --l1: #eb6834; --l2: #1baf7a; --l3: #eda100; --l4: #e87ba4; --l5: #008300; --l6: #6250d6; --l-none: #8a91a0;
+  --crit: #d03b3b; --serious: #ec835a; --warn: #fab219; --good: #0ca30c;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #101216; --surface: #171a20; --surface-2: #1f232b; --line: #2d323c;
+  --fg: #eceef2; --fg-2: #b3b9c5; --fg-3: #8b93a2; --accent: #3987e5;
+  --l0: #3987e5; --l1: #d95926; --l2: #199e70; --l3: #c98500; --l4: #d55181; --l5: #2f9a2f; --l6: #9085e9; --l-none: #7d8492;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #101216; --surface: #171a20; --surface-2: #1f232b; --line: #2d323c;
+  --fg: #eceef2; --fg-2: #b3b9c5; --fg-3: #8b93a2; --accent: #3987e5;
+  --l0: #3987e5; --l1: #d95926; --l2: #199e70; --l3: #c98500; --l4: #d55181; --l5: #2f9a2f; --l6: #9085e9; --l-none: #7d8492;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--font-body); }
+code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
+code { background: var(--surface-2); padding: 0 4px; border-radius: 3px; overflow-wrap: anywhere; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; margin: 0; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1.05rem; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-inner { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; padding: 12px 16px 0; max-width: 1600px; margin: 0 auto; }
+.brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.brand h1 { font-size: 1.25rem; letter-spacing: 0.01em; }
+.brand small { color: var(--fg-3); font-size: 12px; }
+nav.tabs { display: flex; gap: 2px; overflow-x: auto; width: 100%; scrollbar-width: none; }
+nav.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px 10px; color: var(--fg-2); cursor: pointer; white-space: nowrap; font-weight: 500; }
+nav.tabs button:hover { color: var(--fg); }
+nav.tabs button[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+nav.tabs .count { font-family: var(--font-mono); font-size: 11px; color: var(--fg-3); margin-left: 4px; }
+
+main { max-width: 1600px; margin: 0 auto; padding-inline: 16px; padding-block: 20px 48px; }
+.view { display: flex; flex-direction: column; gap: 16px; }
+.lede { color: var(--fg-2); max-width: 75ch; margin: 4px 0 0; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.pad { padding: 16px; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.stat { background: var(--surface); padding: 12px 14px; }
+.stat b { display: block; font: 600 1.6rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+.stat span { color: var(--fg-3); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg-2); line-height: 1.6; }
+.chip.mono { font-family: var(--font-mono); font-size: 11px; }
+.chip.outline { background: transparent; border-style: dashed; }
+button.chip { cursor: pointer; }
+button.chip:hover { border-color: var(--fg-3); color: var(--fg); }
+.sev { font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; font-size: 10.5px; color: var(--fg); border: 0; }
+.sev::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+.sev-critical { background: color-mix(in oklab, var(--crit) 18%, var(--surface)); }
+.sev-critical::before { background: var(--crit); }
+.sev-serious { background: color-mix(in oklab, var(--serious) 20%, var(--surface)); }
+.sev-serious::before { background: var(--serious); border-radius: 50%; }
+.sev-warning { background: color-mix(in oklab, var(--warn) 22%, var(--surface)); }
+.sev-warning::before { background: var(--warn); clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; }
+.sev-info { background: var(--surface-2); }
+.sev-info::before { background: var(--fg-3); border-radius: 50%; width: 6px; height: 6px; }
+.layer-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.filters input[type="search"], .filters select { background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 6px 10px; min-width: 0; }
+.filters input[type="search"] { width: min(320px, 100%); }
+.filters label { display: inline-flex; gap: 6px; align-items: center; color: var(--fg-2); cursor: pointer; }
+.muted { color: var(--fg-3); }
+.small { font-size: 12px; }
+
+.findings { display: flex; flex-direction: column; }
+.finding { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 4px 14px; padding: 12px 16px; border-top: 1px solid var(--line); align-items: start; }
+.finding:first-child { border-top: 0; }
+.finding .t { font-weight: 500; }
+.finding .d { color: var(--fg-2); font-size: 13px; grid-column: 2; overflow-wrap: anywhere; }
+.finding .go { grid-row: 1 / span 2; grid-column: 3; }
+.linkbtn { background: none; border: 1px solid var(--line); border-radius: 5px; padding: 4px 10px; color: var(--accent); cursor: pointer; white-space: nowrap; font-size: 12.5px; }
+.linkbtn:hover { border-color: var(--accent); }
+@media (max-width: 640px) {
+  .finding { grid-template-columns: minmax(0, 1fr); }
+  .finding .d, .finding .go { grid-column: 1; grid-row: auto; justify-self: start; }
+}
+
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+@media (max-width: 960px) { .split { grid-template-columns: minmax(0, 1fr); } }
+.graph { height: clamp(420px, 70vh, 860px); position: relative; overflow: hidden; }
+.graph-tools { position: absolute; top: 10px; left: 10px; z-index: 2; display: flex; gap: 6px; flex-wrap: wrap; }
+.graph-tools button { background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 3px 9px; cursor: pointer; font-size: 12px; color: var(--fg-2); }
+.graph-tools button:hover { color: var(--fg); border-color: var(--fg-3); }
+.panel { display: flex; flex-direction: column; gap: 14px; max-height: clamp(420px, 70vh, 860px); overflow: auto; }
+.panel h3 { overflow-wrap: anywhere; }
+.panel section { display: flex; flex-direction: column; gap: 6px; }
+.panel .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--fg-3); font-weight: 600; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; font-size: 13px; }
+.kv dt { color: var(--fg-3); }
+.kv dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.list li { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; }
+.list li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.list button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-align: left; font-family: var(--font-mono); font-size: 12px; }
+.list button:hover { text-decoration: underline; }
+.list.cols li { padding: 3px 0; border-bottom: 1px solid var(--line); }
+.list.cols button.chip { font-size: 11px; color: var(--accent); }
+.num { font-variant-numeric: tabular-nums; color: var(--fg-2); font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--fg-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .swatch-line { width: 22px; height: 0; border-top: 2px solid var(--fg-3); opacity: 0.6; }
+.legend .swatch-line.up { border-top: 2px dashed var(--crit); opacity: 1; }
+
+.tablewrap { overflow-x: auto; }
+table.data { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.data th { text-align: left; font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-3); padding: 10px 12px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); white-space: nowrap; }
+table.data td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.data tr:last-child td { border-bottom: 0; }
+table.data td.n { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 12px; }
+table.data tr.hl td { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); }
+.path { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.path i { font-style: normal; color: var(--accent); }
+.bar { display: inline-block; height: 6px; border-radius: 0 3px 3px 0; background: var(--accent); vertical-align: middle; margin-left: 8px; opacity: 0.7; }
+.callout { border-left: 3px solid var(--crit); padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.callout.warn { border-left-color: var(--warn); }
+
+.chart { width: 100%; display: block; }
+.chart text { fill: var(--fg-2); font-family: var(--font-body); font-size: 11px; }
+.chart .grid line { stroke: var(--line); }
+.chart .axis path, .chart .axis line { stroke: var(--line); }
+.chart .lab { fill: var(--fg); font-family: var(--font-mono); font-size: 11px; }
+.chart .ttl { fill: var(--fg-3); font-size: 11.5px; }
+#tip { position: fixed; z-index: 50; pointer-events: none; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); max-width: 320px; }
+#tip b { font-family: var(--font-mono); font-weight: 500; overflow-wrap: anywhere; }
+
+.heat td.c { text-align: center; font-family: var(--font-mono); font-size: 11.5px; min-width: 34px; padding: 6px 4px; }
+.heat th.rot { writing-mode: vertical-rl; transform: rotate(180deg); padding: 8px 4px; text-transform: none; letter-spacing: 0; font-family: var(--font-mono); font-weight: 500; font-size: 11px; height: 140px; vertical-align: bottom; }
+.heat td.rowh button { font-family: var(--font-mono); font-size: 12px; background: none; border: 0; color: var(--fg); cursor: pointer; padding: 0; }
+.heat td.rowh button:hover { color: var(--accent); text-decoration: underline; }
+.guide { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 24px; align-items: start; }
+.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 104px); display: flex; flex-direction: column; gap: 8px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.toc button { display: flex; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-left: 2px solid var(--line); padding: 5px 10px; color: var(--fg-2); cursor: pointer; font-size: 13px; }
+.toc button:hover { color: var(--fg); border-left-color: var(--fg-3); }
+.toc button[aria-current="true"] { color: var(--fg); border-left-color: var(--accent); font-weight: 500; background: var(--surface); }
+.toc .gen { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin-left: auto; }
+.toc .grp { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--fg-3); font-weight: 600; padding: 10px 10px 4px; }
+#toc-select { display: none; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; }
+@media (max-width: 900px) {
+  .guide { grid-template-columns: minmax(0, 1fr); }
+  .toc { position: static; }
+  .toc ol { display: none; }
+  #toc-select { display: block; }
+}
+.doc { padding: 28px clamp(16px, 4vw, 44px) 40px; min-width: 0; }
+.doc > * { max-width: 78ch; }
+.doc > .diagram, .doc > .tablewrap { max-width: none; }
+.doc h1 { font-size: 1.9rem; margin: 0 0 12px; }
+.doc h2 { font-size: 1.3rem; margin: 32px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.doc h3 { margin: 22px 0 6px; }
+.doc p, .doc li { line-height: 1.65; }
+.doc ul, .doc ol { padding-left: 1.3em; }
+.doc a { color: var(--accent); }
+.doc .tablewrap { margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 6px; }
+.doc table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.doc th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-3); padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.doc td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.doc tr:last-child td { border-bottom: 0; }
+.doc pre:not(.mermaid-src) { background: var(--surface-2); padding: 12px 14px; border-radius: 6px; overflow-x: auto; }
+.doc pre code { background: none; padding: 0; }
+.doc .diagram { margin: 14px 0 22px; padding: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow-x: auto; text-align: center; }
+.doc .diagram svg { height: auto; }
+.doc .diagram.err { text-align: left; color: var(--crit); font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; }
+.doc .repo-link { font-family: var(--font-mono); font-size: 0.9em; color: var(--fg-2); border-bottom: 1px dotted var(--fg-3); }
+.doc-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); max-width: none; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; }
+</style>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="brand"><h1>Helvex Architecture Map</h1><small id="gen"></small></div>
+    <nav class="tabs" aria-label="Views">
+      <button data-view="guide">Guide</button>
+      <button data-view="overview">Findings</button>
+      <button data-view="layers">Layers</button>
+      <button data-view="modules">Modules</button>
+      <button data-view="hotspots">Hotspots</button>
+      <button data-view="jobs">Jobs<span class="count" id="c-jobs"></span></button>
+      <button data-view="api">API<span class="count" id="c-api"></span></button>
+      <button data-view="data">Data<span class="count" id="c-data"></span></button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="view" id="v-guide" hidden>
+    <div class="guide">
+      <nav class="toc" aria-label="Architecture sections">
+        <select id="toc-select" aria-label="Section"></select>
+        <ol id="toc"></ol>
+      </nav>
+      <article class="doc box" id="doc"></article>
+    </div>
+  </section>
+
+  <section class="view" id="v-overview" hidden>
+    <div>
+      <h2>Where the code stands</h2>
+      <p class="lede">Extracted from the code, the Helm chart and git history. Each finding links to the view that explains it. Start with the critical ones: those are likely bugs, not style issues.</p>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="filters" id="sev-filter" role="group" aria-label="Filter findings by severity"></div>
+    <div class="box findings" id="findings"></div>
+  </section>
+
+  <section class="view" id="v-layers" hidden>
+    <div>
+      <h2>Layers and package dependencies</h2>
+      <p class="lede">Each box is a package, stacked by layer: entrypoints at the top, core config at the bottom. Imports should point down. <strong>Red dashed arrows point up</strong>, meaning a lower layer imports a higher one. Those edges are what make the code hard to split and test. Click a package to see what it depends on.</p>
+    </div>
+    <div class="legend" id="layer-legend"></div>
+    <div class="split">
+      <div class="box graph"><div class="graph-tools"><button id="ly-up">Only upward imports</button><button id="ly-fit">Fit</button></div><div id="cy-layers" style="position:absolute;inset:0"></div></div>
+      <aside class="box pad panel" id="ly-panel"></aside>
+    </div>
+  </section>
+
+  <section class="view" id="v-modules" hidden>
+    <div>
+      <h2>Module explorer</h2>
+      <p class="lede">The selected module sits in the middle. Modules that import it are on the left, modules it imports are on the right. Click any module to move to it. Use the cycle buttons to see modules that import each other in a loop.</p>
+    </div>
+    <div class="filters">
+      <input type="search" id="mod-search" list="mod-list" placeholder="Find a module, e.g. crud.company" aria-label="Find a module">
+      <datalist id="mod-list"></datalist>
+      <span class="muted small">Import cycles:</span><span class="chips" id="cycle-btns"></span>
+    </div>
+    <div class="split">
+      <div class="box graph"><div class="graph-tools"><button id="md-fit">Fit</button></div><div id="cy-mods" style="position:absolute;inset:0"></div></div>
+      <aside class="box pad panel" id="md-panel"></aside>
+    </div>
+  </section>
+
+  <section class="view" id="v-hotspots" hidden>
+    <div>
+      <h2>Hotspots</h2>
+      <p class="lede">Code that changes often <em>and</em> is hard to change is where simplification pays off first. Each dot is a file. Right means more commits in the last 12 months, up means a more tangled function inside it, and size means more lines. The shaded corner is the top quarter on both axes.</p>
+    </div>
+    <div class="box pad"><div class="legend" id="hs-legend"></div><div id="scatter"></div></div>
+    <div class="two">
+      <div class="box pad"><h3>Where the lines are</h3><p class="muted small" style="margin:4px 0 10px">Area is lines of code, grouped by package.</p><div id="treemap"></div></div>
+      <div class="box"><div class="pad" style="padding-bottom:0"><h3>Most complex functions</h3><p class="muted small" style="margin:4px 0 0">Cyclomatic complexity counts independent paths. Above 20 is hard to test, and above 50 should be split.</p></div><div class="tablewrap" style="max-height:560px"><table class="data" id="fn-table"></table></div></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-jobs" hidden>
+    <div>
+      <h2>Background jobs</h2>
+      <p class="lede">Each registered job type, the worker pods allowed to run it (from <code>JOB_TYPE_WHITELIST</code> in the Helm chart), where it is triggered from, and the database tables its handler reaches. Solid table chips are touched directly or one call away, dashed ones further down the call chain. <code>job_runs</code> is left out because every job writes it.</p>
+    </div>
+    <div id="jobs-drift" class="two"></div>
+    <div class="filters">
+      <input type="search" id="job-search" placeholder="Filter jobs or tables" aria-label="Filter jobs">
+      <select id="job-pod" aria-label="Pod"><option value="">All pods</option></select>
+      <label><input type="checkbox" id="job-issues"> Only jobs with issues</label>
+      <span class="muted small" id="job-count"></span>
+    </div>
+    <div class="box tablewrap"><table class="data" id="job-table"></table></div>
+  </section>
+
+  <section class="view" id="v-api" hidden>
+    <div>
+      <h2>API surface</h2>
+      <p class="lede">Every FastAPI route, matched against the <code>/api/v1/…</code> paths that appear in the frontend source. A route with no frontend caller might be called externally, by webhooks or by tests, or it might be dead. A frontend path with no route is almost certainly a 404.</p>
+    </div>
+    <div id="api-unmatched"></div>
+    <div class="filters">
+      <input type="search" id="api-search" placeholder="Filter by path, handler or table" aria-label="Filter routes">
+      <select id="api-router" aria-label="Router"><option value="">All routers</option></select>
+      <label><input type="checkbox" id="api-dead"> No frontend caller</label>
+      <label><input type="checkbox" id="api-noadmin"> Hide admin</label>
+      <span class="muted small" id="api-count"></span>
+    </div>
+    <div class="box tablewrap"><table class="data" id="api-table"></table></div>
+  </section>
+
+  <section class="view" id="v-data" hidden>
+    <div>
+      <h2>Data model</h2>
+      <p class="lede">Tables and their foreign keys. Box label shows the column count. Click a table to see its columns and every module, job and route that reaches it. The matrix below shows which packages reference which tables directly, which is the quickest way to spot a table that too many layers know about.</p>
+    </div>
+    <div class="filters"><select id="tbl-pick" aria-label="Pick a table"><option value="">Jump to table…</option></select></div>
+    <div class="split">
+      <div class="box graph"><div class="graph-tools"><button id="db-fit">Whole map</button><button id="db-iso">Hide unlinked tables</button></div><div id="cy-erd" style="position:absolute;inset:0"></div></div>
+      <aside class="box pad panel" id="db-panel"></aside>
+    </div>
+    <div class="box"><div class="pad" style="padding-bottom:0"><h3>Who touches which table</h3><p class="muted small" style="margin:4px 0 0">Cell = number of modules in the package that name the table's model class or table directly.</p></div><div class="tablewrap" style="max-height:640px"><table class="data heat" id="heat"></table></div></div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.0/mermaid.min.js"></script>
+<script id="arch-data" type="application/json">__ARCH_DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("arch-data").textContent);
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const short = m => String(m).replace(/^app\./, "");
+const fmt = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);
+const LAYER_NAMES = D.layers;
+const layerVar = l => (l === null || l === undefined) ? "--l-none" : "--l" + (Number(l) + 1);
+const layerName = l => (l === null || l === undefined) ? "other" : LAYER_NAMES[l];
+const modById = new Map(D.modules.map(m => [m.id, m]));
+const pkgById = new Map(D.packages.map(p => [p.id, p]));
+const sevLabel = { critical: "Critical", serious: "Serious", warning: "Warning", info: "Info" };
+const VIEW_NAMES = { guide: "Guide", overview: "Findings", layers: "Layers", modules: "Modules", hotspots: "Hotspots", jobs: "Jobs", api: "API", data: "Data" };
+const CYS = [];
+
+$("#gen").textContent = `generated from ${D.generated || "working tree"} by scripts/gen_arch_docs.py`;
+$("#c-jobs").textContent = D.jobs.length;
+$("#c-api").textContent = D.routes.length;
+$("#c-data").textContent = D.tables.length;
+
+// ── tooltip ──
+const tip = $("#tip");
+function showTip(ev, html) {
+  tip.innerHTML = html; tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + w > innerWidth - 8) x = ev.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = ev.clientY - h - 14;
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+
+// ── cytoscape shared style (re-read on theme change) ──
+function graphStyle() {
+  const fg = tok("--fg"), fg3 = tok("--fg-3"), surf = tok("--surface"), s2 = tok("--surface-2"), line = tok("--line"), crit = tok("--crit"), acc = tok("--accent");
+  const st = [
+    { selector: "node", style: { shape: "round-rectangle", "background-color": s2, "border-width": 2, "border-color": tok("--l-none"), label: "data(label)", color: fg, "font-family": "IBM Plex Mono, ui-monospace, monospace", "font-size": 11, "text-valign": "center", "text-halign": "center", "text-wrap": "wrap", width: "label", height: "label", padding: "9px" } },
+    { selector: "edge", style: { width: "data(w)", "line-color": fg3, opacity: 0.35, "curve-style": "bezier", "target-arrow-shape": "triangle", "target-arrow-color": fg3, "arrow-scale": 0.8 } },
+    { selector: "edge.up", style: { "line-color": crit, "target-arrow-color": crit, opacity: 0.9, "line-style": "dashed" } },
+    { selector: "edge.fk", style: { "target-arrow-shape": "tee", opacity: 0.5 } },
+    { selector: ".dim", style: { opacity: 0.1 } },
+    { selector: "edge.hl", style: { opacity: 0.95, label: "data(lbl)", "font-size": 10, color: fg, "text-background-color": surf, "text-background-opacity": 1, "text-background-padding": 2, "font-family": "IBM Plex Mono, monospace" } },
+    { selector: ".hidden", style: { display: "none" } },
+  ];
+  for (let l = -1; l <= 5; l++) st.push({ selector: `node[layer = ${l}]`, style: { "border-color": tok(layerVar(l)) } });
+  st.push({ selector: "node.pkg", style: { "font-size": 15, padding: "12px" } });
+  st.push({ selector: "node.table", style: { "border-color": line, "border-width": 1.5 } });
+  st.push({ selector: "node.sel", style: { "border-width": 4, "border-color": acc, "background-color": surf } });
+  st.push({ selector: "node.center", style: { "border-width": 4, "background-color": surf, "font-weight": 600 } });
+  return st;
+}
+function makeCy(container, elements, layout) {
+  const cy = cytoscape({ container, elements, layout, style: graphStyle(), minZoom: 0.1, maxZoom: 3 });
+  CYS.push(cy);
+  return cy;
+}
+function retheme() {
+  CYS.forEach(cy => cy.style(graphStyle()));
+  if (inited.guide && docCurrent) renderDiagrams();
+}
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme); } catch (e) {}
+new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+function legendHtml(withEdges) {
+  const used = [...new Set(D.packages.map(p => p.layer))].sort((a, b) => (a ?? 9) - (b ?? 9));
+  let h = used.map(l => `<span><i class="layer-dot" style="background:var(${layerVar(l)})"></i>${esc(layerName(l))}</span>`).join("");
+  if (withEdges) h += `<span><i class="swatch-line"></i>import (points down)</span><span><i class="swatch-line up"></i>upward import</span>`;
+  return h;
+}
+const layerChip = l => `<span class="chip"><i class="layer-dot" style="background:var(${layerVar(l)})"></i>${esc(layerName(l))}</span>`;
+const sevChip = s => `<span class="chip sev sev-${s}">${sevLabel[s]}</span>`;
+
+// ── navigation ──
+const VIEWS = Object.keys(VIEW_NAMES);
+const inited = {};
+function show(view, target) {
+  if (!VIEWS.includes(view)) view = "overview";
+  VIEWS.forEach(v => {
+    $("#v-" + v).hidden = v !== view;
+    $(`[data-view="${v}"]`).setAttribute("aria-current", v === view ? "page" : "false");
+  });
+  if (!inited[view]) { INIT[view](); inited[view] = true; }
+  CYS.forEach(cy => cy.resize());
+  if (FOCUS[view]) FOCUS[view](target);
+  try { if (location.hash.slice(1) !== view) history.replaceState(null, "", "#" + view); } catch (e) {}
+  if (target !== undefined) window.scrollTo({ top: 0 });
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
+
+// ── guide (arc42) ──
+const DOCS = D.arc42 || [];
+const docById = new Map(DOCS.map(d => [d.id, d]));
+let docCurrent = null, mmSeq = 0;
+const slug = s => s.toLowerCase().trim().replace(/[^\w\- ]+/g, "").replace(/ /g, "-");
+const docLabel = d => d.id === "README.md" ? "Start here" : d.title.replace(/\s*\(generated\)$/, "");
+function initGuide() {
+  const top = DOCS.filter(d => !d.id.startsWith("generated/")), gen = DOCS.filter(d => d.id.startsWith("generated/"));
+  const item = d => `<li><button data-doc="${esc(d.id)}">${esc(docLabel(d))}${d.id.startsWith("generated/") ? `<span class="gen">auto</span>` : ""}</button></li>`;
+  $("#toc").innerHTML = top.map(item).join("") + (gen.length ? `<li class="grp">Generated from code</li>` + gen.map(item).join("") : "");
+  $("#toc-select").innerHTML = DOCS.map(d => `<option value="${esc(d.id)}">${esc(docLabel(d))}</option>`).join("");
+  $("#toc").addEventListener("click", e => { const b = e.target.closest("[data-doc]"); if (b) openDoc(b.dataset.doc); });
+  $("#toc-select").addEventListener("change", e => openDoc(e.target.value));
+  $("#doc").addEventListener("click", onDocClick);
+  if (!DOCS.length) $("#doc").innerHTML = `<p class="muted">No arc42 documents found. Add them under docs/arc42/ and regenerate.</p>`;
+}
+function resolveRel(from, href) {
+  const parts = from.split("/").slice(0, -1);
+  href.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p && p !== ".") parts.push(p); });
+  return parts.join("/");
+}
+function onDocClick(e) {
+  const a = e.target.closest("a[href]"); if (!a) return;
+  const href = a.getAttribute("href");
+  if (/^https?:/.test(href)) { a.target = "_blank"; a.rel = "noopener"; return; }
+  e.preventDefault();
+  if (href.startsWith("#")) { scrollToAnchor(href.slice(1)); return; }
+  const [path, anchor] = href.split("#");
+  if (/architecture\/index\.html$/.test(path)) { show("overview"); return; }
+  const target = resolveRel(docCurrent.id, path);
+  if (docById.has(target)) openDoc(target, anchor);
+}
+function scrollToAnchor(a) {
+  const el = a && document.getElementById("h-" + a);
+  if (el) el.scrollIntoView({ block: "start" }); else window.scrollTo({ top: 0 });
+}
+function openDoc(id, anchor) {
+  const d = docById.get(id) || DOCS[0]; if (!d) return;
+  docCurrent = d;
+  document.querySelectorAll("#toc [data-doc]").forEach(b => b.setAttribute("aria-current", b.dataset.doc === d.id ? "true" : "false"));
+  $("#toc-select").value = d.id;
+  const art = $("#doc");
+  const src = d.md.replace(/^<!--[\s\S]*?-->\s*/, "").replace(/^!\[[^\]]*\]\(img\/[^)]+\)[ \t]*$/gm, "");
+  art.innerHTML = marked.parse(src, { gfm: true });
+  art.querySelectorAll("h1,h2,h3").forEach(h => { h.id = "h-" + slug(h.textContent); });
+  art.querySelectorAll("table").forEach(t => { const w = document.createElement("div"); w.className = "tablewrap"; t.replaceWith(w); w.appendChild(t); });
+  // The repo docs carry pre-rendered SVGs (for plain Markdown previews) plus the Mermaid source in a <details>.
+  // Here the source is rendered live in the page theme, so drop the static image and unwrap the source.
+  art.querySelectorAll('img[src^="img/"]').forEach(i => (i.closest("p") || i).remove());
+  art.querySelectorAll("details").forEach(det => {
+    if (!det.querySelector("code.language-mermaid")) return;
+    det.querySelector("summary")?.remove();
+    det.replaceWith(...det.childNodes);
+  });
+  art.querySelectorAll("pre > code.language-mermaid").forEach(c => {
+    const div = document.createElement("div"); div.className = "diagram"; div.dataset.src = c.textContent;
+    c.parentElement.replaceWith(div);
+  });
+  // Links to repo files outside the docs (code, other markdown) can't open here; show them as paths.
+  art.querySelectorAll("a[href]").forEach(a => {
+    const href = a.getAttribute("href");
+    if (/^(https?:|#)/.test(href) || /architecture\/index\.html$/.test(href)) return;
+    if (docById.has(resolveRel(d.id, href.split("#")[0]))) return;
+    const s = document.createElement("span"); s.className = "repo-link"; s.title = "In the repository: " + resolveRel("docs/arc42/" + d.id, href.split("#")[0]);
+    s.textContent = a.textContent; a.replaceWith(s);
+  });
+  const i = DOCS.indexOf(d), prev = DOCS[i - 1], next = DOCS[i + 1];
+  art.insertAdjacentHTML("beforeend", `<div class="doc-foot"><span>${prev ? `<button class="linkbtn" data-nav="${esc(prev.id)}">← ${esc(docLabel(prev))}</button>` : ""}</span><span>${next ? `<button class="linkbtn" data-nav="${esc(next.id)}">${esc(docLabel(next))} →</button>` : ""}</span></div>`);
+  art.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => openDoc(b.dataset.nav)));
+  renderDiagrams().then(() => scrollToAnchor(anchor));
+  try { localStorage.setItem("arch-doc", d.id); } catch (e) {}
+}
+async function renderDiagrams() {
+  if (!window.mermaid) return;
+  const th = document.documentElement.dataset.theme;
+  const dark = th === "dark" || (th !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  mermaid.initialize({
+    startOnLoad: false, securityLevel: "strict", theme: "base", fontFamily: "IBM Plex Sans, system-ui, sans-serif",
+    flowchart: { htmlLabels: true, curve: "basis" }, sequence: { mirrorActors: false },
+    themeVariables: {
+      darkMode: dark, background: tok("--bg"), fontSize: "14px",
+      primaryColor: tok("--surface"), primaryTextColor: tok("--fg"), primaryBorderColor: tok("--fg-3"),
+      secondaryColor: tok("--surface-2"), tertiaryColor: tok("--surface-2"), lineColor: tok("--fg-3"), textColor: tok("--fg"),
+      clusterBkg: tok("--surface-2"), clusterBorder: tok("--line"), edgeLabelBackground: tok("--surface"),
+      actorBkg: tok("--surface"), actorBorder: tok("--fg-3"), actorTextColor: tok("--fg"), signalColor: tok("--fg-2"), signalTextColor: tok("--fg"),
+      noteBkgColor: tok("--surface-2"), noteBorderColor: tok("--line"), noteTextColor: tok("--fg"),
+      labelBoxBkgColor: tok("--surface-2"), labelBoxBorderColor: tok("--line"), labelTextColor: tok("--fg"), loopTextColor: tok("--fg-2"),
+      activationBkgColor: tok("--surface-2"), sequenceNumberColor: tok("--surface"),
+    },
+  });
+  for (const div of document.querySelectorAll("#doc .diagram")) {
+    try {
+      const { svg } = await mermaid.render("mm" + (++mmSeq), div.dataset.src);
+      div.classList.remove("err"); div.innerHTML = svg;
+      // Draw at natural size (14px text) and scroll sideways if wider than the column, instead of shrinking to unreadable.
+      const el = div.querySelector("svg"), w = el?.viewBox?.baseVal?.width;
+      if (w) {
+        const fit = div.clientWidth - 34;  // minus padding + border
+        el.style.maxWidth = "none"; el.removeAttribute("height");
+        el.style.width = Math.round(Math.min(w, Math.max(fit, w * 0.7))) + "px";  // shrink to fit, but never below 70 %
+      }
+    } catch (err) {
+      div.classList.add("err"); div.textContent = "Diagram failed to render: " + (err?.message || err);
+    }
+  }
+}
+
+// ── overview ──
+let sevOn = new Set(["critical", "serious", "warning", "info"]);
+function initOverview() {
+  const loc = D.modules.reduce((a, m) => a + m.loc, 0);
+  const ups = D.edges.filter(e => e.up).length;
+  const stats = [
+    [D.modules.length, "Python modules"], [fmt(loc), "Lines in app/"], [D.routes.length, "API routes"],
+    [D.jobs.length, "Job types"], [D.tables.length, "DB tables"], [D.cycles.length, "Import cycles"], [ups, "Upward imports"],
+  ];
+  $("#stats").innerHTML = stats.map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+  const counts = {};
+  D.findings.forEach(f => counts[f.sev] = (counts[f.sev] || 0) + 1);
+  $("#sev-filter").innerHTML = Object.keys(sevLabel).filter(s => counts[s]).map(s =>
+    `<label><input type="checkbox" data-sev="${s}" checked> ${sevChip(s)} <span class="num">${counts[s]}</span></label>`).join("");
+  $("#sev-filter").addEventListener("change", e => {
+    const s = e.target.dataset.sev; if (!s) return;
+    e.target.checked ? sevOn.add(s) : sevOn.delete(s); renderFindings();
+  });
+  renderFindings();
+}
+function renderFindings() {
+  const box = $("#findings");
+  const fs = D.findings.filter(f => sevOn.has(f.sev));
+  box.innerHTML = fs.map((f, i) => `<div class="finding">${sevChip(f.sev)}<div class="t">${md(f.title)}</div><div class="d">${md(f.detail)}</div>
+    <button class="linkbtn go" data-i="${D.findings.indexOf(f)}">Open in ${VIEW_NAMES[f.view]} →</button></div>`).join("") || `<p class="pad muted">No findings at this severity.</p>`;
+  box.querySelectorAll("button.go").forEach(b => b.addEventListener("click", () => {
+    const f = D.findings[+b.dataset.i]; show(f.view, f.target ?? null);
+  }));
+}
+
+// ── layers ──
+let lyCy, lyOnlyUp = false;
+const SVC = D.packages.filter(p => p.layer === 3 && !p.id.startsWith("services.jobs")).map(p => p.id).sort();
+function pkgRow(p) {
+  if (p.layer === 5) return 0;
+  if (p.layer === 4) return 1;
+  if (p.id.startsWith("services.jobs")) return 2;
+  if (p.layer === 3) return SVC.indexOf(p.id) < SVC.length / 2 ? 3 : 4;  // services split over two rows
+  if (p.layer === 2) return 5;
+  if (p.layer === 1 || p.layer === null) return 6;
+  if (p.layer === 0) return 7;
+  return 8;
+}
+function initLayers() {
+  $("#layer-legend").innerHTML = legendHtml(true);
+  const rows = {};
+  D.packages.forEach(p => (rows[pkgRow(p)] ||= []).push(p));
+  const els = [];
+  Object.entries(rows).forEach(([r, ps]) => {
+    ps.sort((a, b) => a.id.localeCompare(b.id));
+    const w = p => Math.max(p.id.length, 20) * 9.5 + 40;
+    let x = -ps.reduce((a, p) => a + w(p), 0) / 2;
+    ps.forEach(p => {
+      els.push({ data: { id: p.id, label: `${p.id}\n${fmt(p.loc)} lines · ${p.modules} files`, layer: p.layer ?? 99 }, position: { x: x + w(p) / 2, y: r * 105 }, classes: "pkg" });
+      x += w(p);
+    });
+  });
+  D.pkg_edges.forEach(e => els.push({ data: { id: e.s + ">" + e.t, source: e.s, target: e.t, n: e.n, w: 1 + Math.log2(e.n), lbl: e.up ? `${e.n} (${e.up} up)` : String(e.n) }, classes: e.up ? "up" : "" }));
+  lyCy = makeCy($("#cy-layers"), els, { name: "preset", fit: true, padding: 30 });
+  lyCy.on("tap", "node", e => selectPkg(e.target.id()));
+  lyCy.on("tap", e => { if (e.target === lyCy) clearPkg(); });
+  $("#ly-up").addEventListener("click", () => {
+    lyOnlyUp = !lyOnlyUp;
+    lyCy.edges(":not(.up)").toggleClass("hidden", lyOnlyUp);
+    $("#ly-up").textContent = lyOnlyUp ? "All imports" : "Only upward imports";
+  });
+  $("#ly-fit").addEventListener("click", () => lyCy.fit(undefined, 30));
+  clearPkg();
+}
+function clearPkg() {
+  lyCy.elements().removeClass("dim hl sel");
+  const ups = D.pkg_edges.filter(e => e.up).sort((a, b) => b.up - a.up);
+  $("#ly-panel").innerHTML = `<section><span class="lbl">Upward package imports</span>
+    <p class="small muted" style="margin:0">Fix these first. Each one is a lower layer that knows about a higher one.</p>
+    <ul class="list">${ups.map(e => `<li><span class="mono small">${esc(e.s)} → ${esc(e.t)}</span><span class="num">${e.up}</span></li>`).join("") || "<li class='muted'>None</li>"}</ul></section>
+    <section><span class="lbl">Reading the graph</span><p class="small muted" style="margin:0">Arrow width grows with the number of module imports. Click a package to isolate its edges and show the counts.</p></section>`;
+}
+function selectPkg(id) {
+  const n = lyCy.getElementById(id);
+  lyCy.elements().removeClass("hl sel").addClass("dim");
+  n.removeClass("dim").addClass("sel");
+  n.connectedEdges().removeClass("dim").addClass("hl").connectedNodes().removeClass("dim");
+  const p = pkgById.get(id);
+  const out = D.pkg_edges.filter(e => e.s === id).sort((a, b) => b.n - a.n);
+  const inn = D.pkg_edges.filter(e => e.t === id).sort((a, b) => b.n - a.n);
+  const mods = D.modules.filter(m => m.pkg === id).sort((a, b) => b.loc - a.loc);
+  const li = (e, other) => `<li><span class="mono small">${esc(other)}${e.up ? ` <span class="chip sev sev-serious">${e.up} up</span>` : ""}</span><span class="num">${e.n}</span></li>`;
+  $("#ly-panel").innerHTML = `<section><h3 class="mono">${esc(id)}</h3><div class="chips">${layerChip(p.layer)}<span class="chip">${p.modules} files</span><span class="chip">${fmt(p.loc)} lines</span></div></section>
+    <section><span class="lbl">Depends on</span><ul class="list">${out.map(e => li(e, e.t)).join("") || "<li class='muted'>Nothing</li>"}</ul></section>
+    <section><span class="lbl">Used by</span><ul class="list">${inn.map(e => li(e, e.s)).join("") || "<li class='muted'>Nothing</li>"}</ul></section>
+    <section><span class="lbl">Modules by size</span><ul class="list">${mods.slice(0, 25).map(m => `<li><button data-mod="${esc(m.id)}">${esc(short(m.id))}</button><span class="num">${fmt(m.loc)}</span></li>`).join("")}</ul></section>`;
+  $("#ly-panel").querySelectorAll("[data-mod]").forEach(b => b.addEventListener("click", () => show("modules", b.dataset.mod)));
+}
+
+// ── modules ──
+let mdCy, mdCurrent = null;
+const cycleOf = new Map();
+D.cycles.forEach((c, i) => c.forEach(m => cycleOf.set(m, i)));
+function initModules() {
+  $("#mod-list").innerHTML = D.modules.map(m => `<option value="${esc(short(m.id))}">`).join("");
+  $("#cycle-btns").innerHTML = D.cycles.map((c, i) => `<button class="chip" data-cyc="${i}">${c.length} modules: ${esc(short(c[0]).split(".").slice(-1)[0])}…</button>`).join("") || `<span class="muted small">none</span>`;
+  $("#cycle-btns").addEventListener("click", e => { const b = e.target.closest("[data-cyc]"); if (b) renderCycle(+b.dataset.cyc); });
+  $("#mod-search").addEventListener("change", e => { const id = "app." + e.target.value.replace(/^app\./, ""); if (modById.has(id)) renderEgo(id); });
+  mdCy = makeCy($("#cy-mods"), [], { name: "preset" });
+  mdCy.on("tap", "node", e => renderEgo(e.target.id()));
+  mdCy.on("mouseover", "node", e => { const m = modById.get(e.target.id()); if (m) showTip(e.originalEvent, `<b>${esc(m.id)}</b><br>${m.loc} lines · in ${m.fan_in} · out ${m.fan_out}`); });
+  mdCy.on("mouseout", "node", hideTip);
+  $("#md-fit").addEventListener("click", () => mdCy.fit(undefined, 30));
+}
+function modNode(id, x, y, cls) {
+  const m = modById.get(id);
+  return { data: { id, label: short(id), layer: m ? (m.layer ?? 99) : 99 }, position: { x, y }, classes: cls || "" };
+}
+function renderEgo(id) {
+  mdCurrent = id;
+  $("#mod-search").value = short(id);
+  const ins = D.edges.filter(e => e.t === id), outs = D.edges.filter(e => e.s === id);
+  const sortL = (a, b) => ((modById.get(b)?.layer ?? -9) - (modById.get(a)?.layer ?? -9)) || a.localeCompare(b);
+  const left = ins.map(e => e.s).sort(sortL), right = outs.map(e => e.t).filter(t => !left.includes(t)).sort(sortL);
+  const gap = 38, els = [modNode(id, 0, 0, "center")];
+  left.forEach((m, i) => els.push(modNode(m, -420, (i - (left.length - 1) / 2) * gap)));
+  right.forEach((m, i) => els.push(modNode(m, 420, (i - (right.length - 1) / 2) * gap)));
+  [...ins, ...outs].forEach(e => els.push({ data: { id: e.s + ">" + e.t, source: e.s, target: e.t, w: 1.5, lbl: "" }, classes: e.up ? "up" : "" }));
+  mdCy.elements().remove(); mdCy.add(els); mdCy.fit(undefined, 30);
+  modPanel(id);
+}
+function renderCycle(i) {
+  const c = D.cycles[i], set = new Set(c);
+  const els = c.map(m => modNode(m, 0, 0));
+  D.edges.filter(e => set.has(e.s) && set.has(e.t)).forEach(e => els.push({ data: { id: e.s + ">" + e.t, source: e.s, target: e.t, w: 2, lbl: "" }, classes: e.up ? "up" : "" }));
+  mdCy.elements().remove(); mdCy.add(els);
+  mdCy.layout({ name: "circle", padding: 40, avoidOverlap: true }).run();
+  $("#mod-search").value = "";
+  $("#md-panel").innerHTML = `<section><h3>Import cycle ${i + 1}</h3><p class="small muted" style="margin:0">These ${c.length} modules import each other in a loop, so none of them can be loaded, tested or moved alone. Break the loop at the weakest edge: usually a function that belongs one layer down, or a function-local import that only exists to dodge the cycle.</p></section>
+    <section><span class="lbl">Members</span><ul class="list">${c.map(m => `<li><button data-mod="${esc(m)}">${esc(short(m))}</button><span class="num">${modById.get(m)?.loc ?? ""}</span></li>`).join("")}</ul></section>`;
+  $("#md-panel").querySelectorAll("[data-mod]").forEach(b => b.addEventListener("click", () => renderEgo(b.dataset.mod)));
+}
+function modPanel(id) {
+  const m = modById.get(id);
+  const fns = D.functions.filter(f => f.module === id).slice(0, 8);
+  const ups = D.edges.filter(e => e.s === id && e.up);
+  const tbl = Object.entries(D.table_usage[id] || {}).map(([t]) => t).sort();
+  const jobs = D.jobs.filter(j => j.module === id).map(j => j.id);
+  const routes = D.routes.filter(r => r.module === id);
+  const cyc = cycleOf.get(id);
+  const tests = m.tests || [];
+  $("#md-panel").innerHTML = `<section><h3 class="mono">${esc(short(id))}</h3><span class="muted small mono">${esc(m.path)}</span><div class="chips">${layerChip(m.layer)}<span class="chip mono">${esc(m.pkg)}</span></div>${m.doc ? `<p class="small" style="margin:4px 0 0">${esc(m.doc)}</p>` : ""}</section>
+    <section><span class="lbl">Tested by (${tests.length})</span>${tests.length ? `<ul class="list">${tests.map(t => `<li><span class="mono small">${esc(t.replace(/^tests\//, ""))}</span></li>`).join("")}</ul>` : `<div>${sevChip("warning")} <span class="small">No test imports, patches or calls this module.</span></div>`}</section>
+    <dl class="kv"><dt>Lines</dt><dd>${m.loc}</dd><dt>Commits (12 mo)</dt><dd>${m.churn}</dd><dt>Imported by</dt><dd>${m.fan_in} modules</dd><dt>Imports</dt><dd>${m.fan_out} modules</dd><dt>Functions</dt><dd>${m.funcs}, most complex cc=${m.max_cc}</dd></dl>
+    ${cyc !== undefined ? `<section><span class="lbl">In import cycle</span><button class="linkbtn" data-cyc="${cyc}">Show cycle ${cyc + 1} (${D.cycles[cyc].length} modules)</button></section>` : ""}
+    ${ups.length ? `<section><span class="lbl">Upward imports</span><ul class="list">${ups.map(e => `<li><button data-mod="${esc(e.t)}">${esc(short(e.t))}</button>${sevChip("serious")}</li>`).join("")}</ul></section>` : ""}
+    ${fns.length ? `<section><span class="lbl">Most complex functions</span><ul class="list">${fns.map(f => `<li><span class="mono small">${esc(f.name)}<span class="muted">:${f.line}</span></span><span class="num">cc ${f.cc} · ${f.loc} ln</span></li>`).join("")}</ul></section>` : ""}
+    ${tbl.length ? `<section><span class="lbl">Tables named directly</span><div class="chips">${tbl.map(t => `<button class="chip mono" data-tbl="${esc(t)}">${esc(t)}</button>`).join("")}</div></section>` : ""}
+    ${jobs.length ? `<section><span class="lbl">Job handlers here</span><div class="chips">${jobs.map(j => `<button class="chip mono" data-job="${esc(j)}">${esc(j)}</button>`).join("")}</div></section>` : ""}
+    ${routes.length ? `<section><span class="lbl">Routes here</span><button class="linkbtn" data-router="${esc(id)}">${routes.length} routes in API view</button></section>` : ""}`;
+  const P = $("#md-panel");
+  P.querySelectorAll("[data-mod]").forEach(b => b.addEventListener("click", () => renderEgo(b.dataset.mod)));
+  P.querySelectorAll("[data-cyc]").forEach(b => b.addEventListener("click", () => renderCycle(+b.dataset.cyc)));
+  P.querySelectorAll("[data-tbl]").forEach(b => b.addEventListener("click", () => show("data", b.dataset.tbl)));
+  P.querySelectorAll("[data-job]").forEach(b => b.addEventListener("click", () => show("jobs", b.dataset.job)));
+  P.querySelectorAll("[data-router]").forEach(b => b.addEventListener("click", () => show("api", { router: b.dataset.router })));
+}
+
+// ── hotspots ──
+let hsSel = null;
+function initHotspots() {
+  $("#hs-legend").innerHTML = legendHtml(false);
+  const t = $("#fn-table");
+  const max = D.functions[0]?.cc || 1;
+  t.innerHTML = `<thead><tr><th>Function</th><th>Module</th><th class="n">cc</th><th class="n">Lines</th></tr></thead><tbody>${D.functions.slice(0, 60).map(f =>
+    `<tr><td class="mono small">${esc(f.name)}</td><td><button class="linkbtn" style="border:0;padding:0" data-mod="${esc(f.module)}">${esc(short(f.module))}:${f.line}</button></td><td class="n">${f.cc}<span class="bar" style="width:${Math.round(60 * f.cc / max)}px"></span></td><td class="n">${f.loc}</td></tr>`).join("")}</tbody>`;
+  t.querySelectorAll("[data-mod]").forEach(b => b.addEventListener("click", () => show("modules", b.dataset.mod)));
+  drawHotspots();
+  let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (!$("#v-hotspots").hidden) drawHotspots(); }, 150); });
+}
+function drawHotspots() { drawScatter(); drawTreemap(); }
+function drawScatter() {
+  const host = $("#scatter"); host.innerHTML = "";
+  const W = Math.max(320, host.clientWidth), H = W < 600 ? 360 : 460, m = { t: 14, r: 20, b: 46, l: 54 };
+  const mods = D.modules.filter(d => d.funcs > 0);
+  const x = d3.scaleLinear([0, d3.max(mods, d => d.churn) || 1], [m.l, W - m.r]).nice();
+  const y = d3.scaleLinear([0, d3.max(mods, d => d.max_cc) || 1], [H - m.b, m.t]).nice();
+  const r = d3.scaleSqrt([0, d3.max(mods, d => d.loc)], [2.5, W < 600 ? 14 : 24]);
+  const qx = d3.quantile(mods.map(d => d.churn).sort(d3.ascending), 0.75), qy = d3.quantile(mods.map(d => d.max_cc).sort(d3.ascending), 0.75);
+  const svg = d3.select(host).append("svg").attr("class", "chart").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", "Scatter of files by commit count and function complexity");
+  svg.append("rect").attr("x", x(qx)).attr("y", m.t).attr("width", W - m.r - x(qx)).attr("height", y(qy) - m.t).style("fill", "var(--crit)").style("fill-opacity", 0.07);
+  svg.append("text").attr("class", "ttl").attr("x", W - m.r - 6).attr("y", m.t + 14).attr("text-anchor", "end").text("changes often, hard to change");
+  svg.append("g").attr("class", "grid").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6).tickSize(-(W - m.l - m.r)).tickFormat("")).call(g => g.select(".domain").remove()).selectAll("line").style("stroke-opacity", 0.6);
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(W < 600 ? 5 : 10));
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6)).call(g => g.select(".domain").remove());
+  svg.append("text").attr("class", "ttl").attr("x", (m.l + W - m.r) / 2).attr("y", H - 8).attr("text-anchor", "middle").text("Commits touching the file, last 12 months");
+  svg.append("text").attr("class", "ttl").attr("transform", `translate(14,${(m.t + H - m.b) / 2}) rotate(-90)`).attr("text-anchor", "middle").text("Most complex function (cc)");
+  const sorted = [...mods].sort((a, b) => b.loc - a.loc);
+  svg.append("g").selectAll("circle").data(sorted).join("circle")
+    .attr("cx", d => x(d.churn)).attr("cy", d => y(d.max_cc)).attr("r", d => r(d.loc))
+    .style("fill", d => `var(${layerVar(d.layer)})`).style("fill-opacity", 0.72)
+    .style("stroke", d => d.id === hsSel ? "var(--fg)" : "var(--surface)").style("stroke-width", d => d.id === hsSel ? 3 : 1.5)
+    .style("cursor", "pointer")
+    .on("mousemove", (ev, d) => showTip(ev, `<b>${esc(short(d.id))}</b><br>${d.churn} commits · cc ${d.max_cc} · ${d.loc} lines<br>${(d.tests || []).length ? `${d.tests.length} test file${d.tests.length > 1 ? "s" : ""}` : "<strong>no tests</strong>"}<br><span class="muted">${esc(layerName(d.layer))} · click to explore</span>`))
+    .on("mouseleave", hideTip)
+    .on("click", (ev, d) => { hideTip(); show("modules", d.id); });
+  const top = [...mods].sort((a, b) => b.churn * b.max_cc - a.churn * a.max_cc).slice(0, W < 600 ? 4 : 8);
+  if (hsSel && !top.find(d => d.id === hsSel) && modById.get(hsSel)) top.push(modById.get(hsSel));
+  svg.append("g").selectAll("text").data(top).join("text").attr("class", "lab")
+    .attr("x", d => x(d.churn) + (x(d.churn) > W * 0.75 ? -r(d.loc) - 4 : r(d.loc) + 4)).attr("y", d => y(d.max_cc) + 4)
+    .attr("text-anchor", d => x(d.churn) > W * 0.75 ? "end" : "start").text(d => short(d.id).split(".").slice(-2).join("."));
+}
+function drawTreemap() {
+  const host = $("#treemap"); host.innerHTML = "";
+  const W = Math.max(300, host.clientWidth), H = 520;
+  const root = d3.hierarchy({ children: D.packages.map(p => ({ name: p.id, layer: p.layer, children: D.modules.filter(m => m.pkg === p.id).map(m => ({ name: m.id, layer: m.layer, loc: m.loc })) })) })
+    .sum(d => d.loc || 0).sort((a, b) => b.value - a.value);
+  d3.treemap().size([W, H]).paddingOuter(2).paddingTop(18).paddingInner(2).round(true)(root);
+  const svg = d3.select(host).append("svg").attr("class", "chart").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", "Treemap of lines of code by package");
+  const pk = svg.selectAll("g.p").data(root.children).join("g");
+  pk.append("rect").attr("x", d => d.x0).attr("y", d => d.y0).attr("width", d => d.x1 - d.x0).attr("height", d => d.y1 - d.y0).style("fill", "var(--surface-2)");
+  pk.filter(d => d.x1 - d.x0 > 60).append("text").attr("class", "lab").attr("x", d => d.x0 + 4).attr("y", d => d.y0 + 13)
+    .text(d => { const w = d.x1 - d.x0, s = `${d.data.name} ${fmt(d.value)}`; return s.length * 6.6 > w ? d.data.name.slice(0, Math.floor(w / 6.6)) : s; });
+  const lv = svg.selectAll("rect.m").data(root.leaves()).join("rect")
+    .attr("x", d => d.x0).attr("y", d => d.y0).attr("width", d => Math.max(0, d.x1 - d.x0)).attr("height", d => Math.max(0, d.y1 - d.y0))
+    .style("fill", d => `var(${layerVar(d.data.layer)})`).style("fill-opacity", 0.55).style("cursor", "pointer")
+    .on("mousemove", (ev, d) => showTip(ev, `<b>${esc(short(d.data.name))}</b><br>${d.data.loc} lines`)).on("mouseleave", hideTip)
+    .on("click", (ev, d) => { hideTip(); show("modules", d.data.name); });
+  svg.selectAll("text.m").data(root.leaves().filter(d => d.x1 - d.x0 > 70 && d.y1 - d.y0 > 18)).join("text").attr("class", "lab").style("pointer-events", "none")
+    .attr("x", d => d.x0 + 4).attr("y", d => d.y0 + 13).text(d => { const s = d.data.name.split(".").pop(); const w = d.x1 - d.x0 - 8; return s.length * 6.6 > w ? s.slice(0, Math.floor(w / 6.6)) : s; });
+}
+
+// ── jobs ──
+function initJobs() {
+  D.pods.forEach(p => $("#job-pod").insertAdjacentHTML("beforeend", `<option value="${esc(p)}">${esc(p)}</option>`));
+  $("#job-pod").insertAdjacentHTML("beforeend", `<option value="__none">No pod</option>`);
+  const drift = D.findings.filter(f => f.view === "jobs" && !f.target);
+  $("#jobs-drift").innerHTML = drift.map(f => `<div class="box callout ${f.sev === "warning" ? "warn" : ""}"><div>${sevChip(f.sev)} <strong>${md(f.title)}</strong></div><div class="small">${md(f.detail)}</div></div>`).join("");
+  ["input", "change"].forEach(ev => ["#job-search", "#job-pod", "#job-issues"].forEach(s => $(s).addEventListener(ev, renderJobs)));
+  renderJobs();
+}
+function jobIssues(j) {
+  const out = [];
+  if (!j.pods.length) out.push(["critical", "No pod"]);
+  if (j.pods.length > 1) out.push(["info", `${j.pods.length} pods`]);
+  if (!j.api.length && !j.ui.length) out.push(["warning", "No API/UI reference"]);
+  return out;
+}
+function tableChips(tables, max = 8) {
+  const ents = Object.entries(tables).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+  const chips = ents.slice(0, max).map(([t, d]) => `<button class="chip mono ${d > 1 ? "outline" : ""}" data-tbl="${esc(t)}" title="${d <= 1 ? "named in the handler or one call away" : `reached ${d} calls deep`}">${esc(t)}</button>`);
+  if (ents.length > max) chips.push(`<span class="chip" title="${esc(ents.slice(max).map(e => e[0]).join(", "))}">+${ents.length - max}</span>`);
+  return `<div class="chips">${chips.join("")}</div>`;
+}
+function renderJobs(focus) {
+  const q = $("#job-search").value.trim().toLowerCase(), pod = $("#job-pod").value, iss = $("#job-issues").checked;
+  const rows = D.jobs.filter(j =>
+    (!q || j.id.includes(q) || j.handler.toLowerCase().includes(q) || Object.keys(j.tables).some(t => t.includes(q))) &&
+    (!pod || (pod === "__none" ? !j.pods.length : j.pods.includes(pod))) &&
+    (!iss || jobIssues(j).some(i => i[0] !== "info")));
+  $("#job-count").textContent = `${rows.length} of ${D.jobs.length}`;
+  $("#job-table").innerHTML = `<thead><tr><th>Job type</th><th>Handler</th><th>Runs on</th><th>Referenced from</th><th>Tables reached</th><th>Issues</th></tr></thead><tbody>${rows.map(j => `
+    <tr class="${focus === j.id ? "hl" : ""}"><td class="mono small" style="white-space:nowrap">${esc(j.id)}</td>
+    <td><button class="linkbtn" style="border:0;padding:0;text-align:left" data-mod="${esc(j.module || "")}">${esc(j.handler)}</button>${j.line ? `<span class="muted small">:${j.line}</span>` : ""}</td>
+    <td><div class="chips">${j.pods.map(p => `<span class="chip mono">${esc(p)}</span>`).join("") || `<span class="muted">—</span>`}</div></td>
+    <td class="small" title="${esc([...j.api, ...j.ui].join("\n"))}">${j.api.length ? `${j.api.length} route file${j.api.length > 1 ? "s" : ""}` : ""}${j.api.length && j.ui.length ? " · " : ""}${j.ui.length ? `${j.ui.length} UI file${j.ui.length > 1 ? "s" : ""}` : ""}${!j.api.length && !j.ui.length ? `<span class="muted">—</span>` : ""}</td>
+    <td>${tableChips(j.tables)}</td>
+    <td><div class="chips">${jobIssues(j).map(([s, l]) => `<span class="chip sev sev-${s}">${esc(l)}</span>`).join("")}</div></td></tr>`).join("")}</tbody>`;
+  const T = $("#job-table");
+  T.querySelectorAll("[data-tbl]").forEach(b => b.addEventListener("click", () => show("data", b.dataset.tbl)));
+  T.querySelectorAll("[data-mod]").forEach(b => b.addEventListener("click", () => b.dataset.mod && show("modules", b.dataset.mod)));
+}
+
+// ── api ──
+let apiRouter = "";
+function initApi() {
+  const routers = [...new Set(D.routes.map(r => r.module))].sort();
+  routers.forEach(r => $("#api-router").insertAdjacentHTML("beforeend", `<option value="${esc(r)}">${esc(short(r).replace("api.routes.", ""))}</option>`));
+  if (D.fe_unmatched.length) {
+    $("#api-unmatched").innerHTML = `<div class="box callout"><div>${sevChip("critical")} <strong>${D.fe_unmatched.length} frontend calls have no backend route</strong></div>
+      <ul class="list">${D.fe_unmatched.map(u => `<li><span class="path">${pathHtml(u.path)}</span><span class="num">${esc(u.files.join(", "))}</span></li>`).join("")}</ul>
+      <div class="small muted">Often the route exists under a different prefix. Search for its last path segment below.</div></div>`;
+  }
+  ["input", "change"].forEach(ev => ["#api-search", "#api-router", "#api-dead", "#api-noadmin"].forEach(s => $(s).addEventListener(ev, () => renderApi())));
+  renderApi();
+}
+const pathHtml = p => esc(p).replace(/\{[^}]*\}/g, m => `<i>${m}</i>`);
+function renderApi(focus) {
+  const q = $("#api-search").value.trim().toLowerCase(), router = $("#api-router").value, dead = $("#api-dead").checked, noadm = $("#api-noadmin").checked;
+  const rows = D.routes.filter(r =>
+    (!q || r.path.toLowerCase().includes(q) || r.func.toLowerCase().includes(q) || Object.keys(r.tables).some(t => t.includes(q))) &&
+    (!router || r.module === router) && (!dead || !r.fe.length) && (!noadm || !r.path.includes("/admin")));
+  $("#api-count").textContent = `${rows.length} of ${D.routes.length}`;
+  $("#api-table").innerHTML = `<thead><tr><th>Method</th><th>Path</th><th>Handler</th><th>Frontend callers</th><th>Tables reached</th></tr></thead><tbody>${rows.map(r => `
+    <tr class="${focus && r.path === focus ? "hl" : ""}"><td><div class="chips">${r.methods.map(m => `<span class="chip mono">${m}</span>`).join("")}</div></td>
+    <td class="path">${pathHtml(r.path)}</td>
+    <td class="mono small"><button class="linkbtn" style="border:0;padding:0;text-align:left" data-mod="${esc(r.module)}">${esc(short(r.module).replace("api.routes.", ""))}</button>.${esc(r.func)}</td>
+    <td class="small" title="${esc(r.fe.join("\n"))}">${r.fe.length ? `${r.fe.length} file${r.fe.length > 1 ? "s" : ""}` : (r.dead ? `<span class="chip sev sev-warning">none</span>` : `<span class="muted">none</span>`)}</td>
+    <td>${tableChips(r.tables, 6)}</td></tr>`).join("")}</tbody>`;
+  const T = $("#api-table");
+  T.querySelectorAll("[data-tbl]").forEach(b => b.addEventListener("click", () => show("data", b.dataset.tbl)));
+  T.querySelectorAll("[data-mod]").forEach(b => b.addEventListener("click", () => show("modules", b.dataset.mod)));
+}
+
+// ── data ──
+let dbCy, dbHideIso = false, dbFocused = false;
+const ERD_LAYOUT = { name: "concentric", concentric: n => n.degree(), levelWidth: () => 3, minNodeSpacing: 14, avoidOverlap: true, nodeDimensionsIncludeLabels: true, padding: 30 };
+const fkLinked = new Set(D.fk_edges.flatMap(e => [e.from, e.to]));
+function initData() {
+  D.tables.forEach(t => $("#tbl-pick").insertAdjacentHTML("beforeend", `<option value="${esc(t.name)}">${esc(t.name)}</option>`));
+  $("#tbl-pick").addEventListener("change", e => e.target.value && selectTable(e.target.value));
+  const els = D.tables.map(t => ({ data: { id: t.name, label: `${t.name}\n${t.columns.length} cols` }, classes: "table" }));
+  const seen = new Set();
+  D.fk_edges.forEach(e => {
+    const id = e.from + ">" + e.to; if (seen.has(id) || e.from === e.to) return; seen.add(id);
+    els.push({ data: { id, source: e.from, target: e.to, w: 1.5, lbl: D.fk_edges.filter(f => f.from === e.from && f.to === e.to).map(f => f.col).join(", ") }, classes: "fk" });
+  });
+  dbCy = makeCy($("#cy-erd"), els, ERD_LAYOUT);
+  dbCy.on("tap", "node", e => selectTable(e.target.id()));
+  dbCy.on("tap", e => { if (e.target === dbCy) clearTable(); });
+  $("#db-fit").addEventListener("click", () => { clearTable(); dbCy.fit(dbCy.elements(":visible"), 30); });
+  $("#db-iso").addEventListener("click", () => {
+    dbHideIso = !dbHideIso;
+    if (dbFocused) clearTable();
+    dbCy.nodes().filter(n => !fkLinked.has(n.id())).toggleClass("hidden", dbHideIso);
+    $("#db-iso").textContent = dbHideIso ? "Show unlinked tables" : "Hide unlinked tables";
+    dbCy.fit(dbCy.elements(":visible"), 30);
+  });
+  clearTable();
+  renderHeat();
+}
+function tableRefs(name) {
+  const mods = Object.entries(D.table_usage).filter(([, ts]) => ts[name]).map(([m]) => m).sort();
+  const jobs = D.jobs.filter(j => name in j.tables).map(j => j.id);
+  const routes = D.routes.filter(r => name in r.tables);
+  return { mods, jobs, routes };
+}
+function clearTable() {
+  dbCy.elements().removeClass("dim hl sel");
+  if (dbFocused) {
+    dbFocused = false;
+    dbCy.elements().removeClass("hidden");
+    if (dbHideIso) dbCy.nodes().filter(x => !fkLinked.has(x.id())).addClass("hidden");
+    dbCy.layout(ERD_LAYOUT).run();
+  }
+  $("#tbl-pick").value = "";
+  const wide = [...D.tables].sort((a, b) => b.columns.length - a.columns.length).slice(0, 10);
+  $("#db-panel").innerHTML = `<section><span class="lbl">Widest tables</span><ul class="list">${wide.map(t => `<li><button data-tbl="${esc(t.name)}">${esc(t.name)}</button><span class="num">${t.columns.length} cols</span></li>`).join("")}</ul></section>
+    <section><span class="lbl">Unlinked tables</span><p class="small muted" style="margin:0">No foreign key in or out. These are fine for settings and lookup lists, but worth a look elsewhere.</p><div class="chips">${D.tables.filter(t => !fkLinked.has(t.name)).map(t => `<button class="chip mono" data-tbl="${esc(t.name)}">${esc(t.name)}</button>`).join("")}</div></section>`;
+  $("#db-panel").querySelectorAll("[data-tbl]").forEach(b => b.addEventListener("click", () => selectTable(b.dataset.tbl)));
+}
+function selectTable(name) {
+  const n = dbCy.getElementById(name); if (!n.length) return;
+  $("#tbl-pick").value = name;
+  // Focused layout: tables with an FK to this one on the left, tables it points to on the right.
+  const inT = [...new Set(D.fk_edges.filter(e => e.to === name && e.from !== name).map(e => e.from))].sort();
+  const outT = [...new Set(D.fk_edges.filter(e => e.from === name && e.to !== name).map(e => e.to))].filter(t => !inT.includes(t)).sort();
+  const keep = new Set([name, ...inT, ...outT]);
+  dbCy.elements().removeClass("dim hl sel hidden");
+  dbCy.nodes().filter(x => !keep.has(x.id())).addClass("hidden");
+  const pos = { [name]: { x: 0, y: 0 } };
+  inT.forEach((t, i) => pos[t] = { x: -340, y: (i - (inT.length - 1) / 2) * 46 });
+  outT.forEach((t, i) => pos[t] = { x: 340, y: (i - (outT.length - 1) / 2) * 46 });
+  n.addClass("sel");
+  n.connectedEdges().addClass("hl");
+  dbCy.nodes().filter(x => keep.has(x.id())).layout({ name: "preset", positions: x => pos[x.id()], fit: true, padding: 40 }).run();
+  dbFocused = true;
+  const t = D.tables.find(x => x.name === name), refs = tableRefs(name);
+  const fkIn = D.fk_edges.filter(e => e.to === name && e.from !== name);
+  const byPkg = {};
+  refs.mods.forEach(m => (byPkg[modById.get(m)?.pkg || "?"] ||= []).push(m));
+  $("#db-panel").innerHTML = `<section><h3 class="mono">${esc(name)}</h3><div class="chips">${t.model ? `<span class="chip mono">${esc(t.model)}</span>` : ""}<span class="chip">${t.columns.length} columns</span><span class="chip">${t.indexes} indexes</span></div></section>
+    <section><span class="lbl">Columns</span><ul class="list cols">${t.columns.map(c => `<li><span><span class="mono small">${esc(c.name)}</span> <span class="mono small muted">${esc(c.type.toLowerCase())}</span>${c.pk ? ` <span class="chip">PK</span>` : ""}${c.null || c.pk ? "" : ` <span class="chip outline">not null</span>`}${c.fk.map(f => ` <button class="chip mono" data-tbl="${esc(f.split(".")[0])}">→ ${esc(f)}</button>`).join("")}</span></li>`).join("")}</ul></section>
+    ${fkIn.length ? `<section><span class="lbl">Referenced by FK</span><div class="chips">${fkIn.map(e => `<button class="chip mono" data-tbl="${esc(e.from)}">${esc(e.from)}.${esc(e.col)}</button>`).join("")}</div></section>` : ""}
+    <section><span class="lbl">Modules naming it (${refs.mods.length})</span>${Object.entries(byPkg).sort().map(([p, ms]) => `<div class="small mono muted">${esc(p)}</div><ul class="list">${ms.map(m => `<li><button data-mod="${esc(m)}">${esc(short(m))}</button></li>`).join("")}</ul>`).join("") || "<span class='muted small'>None</span>"}</section>
+    <section><span class="lbl">Jobs reaching it (${refs.jobs.length})</span><div class="chips">${refs.jobs.map(j => `<button class="chip mono" data-job="${esc(j)}">${esc(j)}</button>`).join("") || "<span class='muted small'>None</span>"}</div></section>
+    <section><span class="lbl">Routes reaching it (${refs.routes.length})</span><ul class="list">${refs.routes.slice(0, 30).map(r => `<li><span class="path small">${r.methods.join(",")} ${pathHtml(r.path)}</span></li>`).join("")}${refs.routes.length > 30 ? `<li class="muted">+${refs.routes.length - 30} more</li>` : ""}</ul></section>`;
+  const P = $("#db-panel");
+  P.querySelectorAll("[data-tbl]").forEach(b => b.addEventListener("click", () => selectTable(b.dataset.tbl)));
+  P.querySelectorAll("[data-mod]").forEach(b => b.addEventListener("click", () => show("modules", b.dataset.mod)));
+  P.querySelectorAll("[data-job]").forEach(b => b.addEventListener("click", () => show("jobs", b.dataset.job)));
+}
+function renderHeat() {
+  const cnt = {};
+  Object.entries(D.table_usage).forEach(([m, ts]) => {
+    const p = modById.get(m)?.pkg; if (!p) return;
+    Object.keys(ts).forEach(t => { cnt[t] ||= {}; cnt[t][p] = (cnt[t][p] || 0) + 1; });
+  });
+  const pkgs = [...new Set(Object.values(cnt).flatMap(o => Object.keys(o)))].sort((a, b) => (pkgById.get(a)?.layer ?? 9) - (pkgById.get(b)?.layer ?? 9) || a.localeCompare(b));
+  const rows = Object.keys(cnt).sort((a, b) => Object.keys(cnt[b]).length - Object.keys(cnt[a]).length || a.localeCompare(b));
+  const max = Math.max(1, ...rows.flatMap(t => Object.values(cnt[t])));
+  $("#heat").innerHTML = `<thead><tr><th>Table</th><th class="n">Packages</th>${pkgs.map(p => `<th class="rot">${esc(p)}</th>`).join("")}</tr></thead><tbody>${rows.map(t => `<tr><td class="rowh"><button data-tbl="${esc(t)}">${esc(t)}</button></td><td class="n">${Object.keys(cnt[t]).length}</td>${pkgs.map(p => {
+    const v = cnt[t][p] || 0; if (!v) return `<td class="c"></td>`;
+    const pct = Math.round(18 + 62 * v / max);
+    return `<td class="c" style="background:color-mix(in oklab, var(--accent) ${pct}%, var(--surface));color:${pct > 50 ? "#fff" : "var(--fg)"}" title="${v} module${v > 1 ? "s" : ""} in ${esc(p)}">${v}</td>`;
+  }).join("")}</tr>`).join("")}</tbody>`;
+  $("#heat").querySelectorAll("[data-tbl]").forEach(b => b.addEventListener("click", () => { selectTable(b.dataset.tbl); $("#v-data").scrollIntoView({ behavior: "smooth" }); }));
+}
+
+// ── wiring ──
+const INIT = { guide: initGuide, overview: initOverview, layers: initLayers, modules: initModules, hotspots: initHotspots, jobs: initJobs, api: initApi, data: initData };
+const FOCUS = {
+  guide: () => {
+    if (docCurrent) return;
+    let start = null; try { start = localStorage.getItem("arch-doc"); } catch (e) {}
+    openDoc(docById.has(start) ? start : DOCS[0]?.id);
+  },
+  layers: () => lyCy && lyCy.fit(undefined, 30),
+  modules: t => {
+    if (typeof t === "string" && modById.has(t)) renderEgo(t);
+    else if (!mdCurrent) {
+      const worst = D.cycles[0]?.[0] || [...D.modules].sort((a, b) => b.fan_in - a.fan_in)[0].id;
+      renderEgo(worst);
+    }
+  },
+  hotspots: t => { if (typeof t === "string") { hsSel = t; drawScatter(); } },
+  jobs: t => { if (typeof t === "string") { $("#job-search").value = t; renderJobs(t); } },
+  api: t => {
+    if (t === "dead") { $("#api-dead").checked = true; $("#api-noadmin").checked = true; renderApi(); }
+    else if (t && t.router) { $("#api-router").value = t.router; renderApi(); }
+    else if (typeof t === "string") { $("#api-search").value = t.split("/").filter(Boolean).pop() || ""; renderApi(t); }
+  },
+  data: t => { if (typeof t === "string") selectTable(t); },
+};
+show((location.hash || "#guide").slice(1));
+</script>

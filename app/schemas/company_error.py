@@ -1,3 +1,5 @@
+"""Pydantic DTOs for the error centre: error rows, pages and corrections."""
+
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict

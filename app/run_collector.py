@@ -1,3 +1,5 @@
+"""CLI entrypoint (python -m app.run_collector bulk|batch|initial) that runs import and enrichment outside HTTP."""
+
 import argparse
 from pathlib import Path
 

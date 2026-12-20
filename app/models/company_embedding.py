@@ -1,3 +1,5 @@
+"""ORM model for company_embeddings: pgvector purpose embeddings (full and cleaned text)."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone

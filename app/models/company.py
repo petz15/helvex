@@ -1,3 +1,7 @@
+"""ORM model for companies: global master record from Zefix/UID plus enrichment outputs (address, geocode, NOGA,
+website). Legacy score columns are still dual-written (arc42 §8.1).
+"""
+
 from datetime import datetime
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, String, Text, func

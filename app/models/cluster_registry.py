@@ -1,3 +1,5 @@
+"""ORM model for cluster_registry: named purpose clusters produced by the clustering pipeline."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Integer, Text, func

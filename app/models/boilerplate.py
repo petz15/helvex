@@ -1,3 +1,5 @@
+"""ORM model for boilerplate_patterns: legal boilerplate phrases stripped from company purpose text, per language."""
+
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func

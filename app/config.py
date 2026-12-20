@@ -1,3 +1,5 @@
+"""Application settings (Pydantic Settings, read from env / .env), with strict validation in prod and staging."""
+
 import secrets
 from urllib.parse import urlparse
 

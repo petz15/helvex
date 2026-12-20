@@ -1,3 +1,5 @@
+"""ORM model for users: account, password hash, verification state, billing address and payment alias."""
+
 from datetime import datetime, timezone
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text

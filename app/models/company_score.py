@@ -1,3 +1,5 @@
+"""ORM model for company_score: materialised flex/web/combined scores per scope (org, optional user)."""
+
 from __future__ import annotations
 
 from datetime import datetime

@@ -1,3 +1,5 @@
+"""ORM model for sogc_changes: individual register mutations within a SOGC publication."""
+
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func

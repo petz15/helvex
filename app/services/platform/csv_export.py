@@ -16,6 +16,7 @@ no automatic S3 lifecycle rule is required for correctness).
 from __future__ import annotations
 
 import csv
+import inspect
 import logging
 import os
 import tempfile
@@ -86,6 +87,30 @@ def _overlay_org(company: Company, state: OrgCompanyState | None) -> Any:
     return company
 
 
+# Job params use the list route's query names; `_apply_filters` uses its own for three of them.
+_PARAM_RENAMES = {"q": "name_filter", "uid": "uid_filter", "status": "zefix_status"}
+_FILTER_PARAMS = {
+    name: (None if p.default is inspect.Parameter.empty else p.default)
+    for name, p in inspect.signature(_apply_filters).parameters.items()
+    if name != "query"
+}
+
+
+def export_filter_kwargs(params: dict) -> dict[str, Any]:
+    """Map job params to `_apply_filters` keyword arguments.
+
+    Derived from `_apply_filters`' own signature, so a filter added there is exported too
+    instead of being silently dropped (which made exports broader than the user's view).
+    """
+    kwargs = dict(_FILTER_PARAMS)
+    kwargs["active_only"] = True
+    for key, value in params.items():
+        name = _PARAM_RENAMES.get(key, key)
+        if name in kwargs and value is not None:
+            kwargs[name] = value
+    return kwargs
+
+
 def run_csv_export(
     db: Session,
     *,
@@ -106,33 +131,7 @@ def run_csv_export(
 
     # First pass: count total rows for progress reporting
     from sqlalchemy import func as sqlfunc
-    count_q = _apply_filters(
-        db.query(sqlfunc.count(Company.id)),
-        name_filter=filter_kwargs.get("q"),
-        uid_filter=filter_kwargs.get("uid"),
-        canton=filter_kwargs.get("canton"),
-        review_status=filter_kwargs.get("review_status"),
-        contact_status=filter_kwargs.get("contact_status"),
-        google_searched=filter_kwargs.get("google_searched"),
-        min_web_score=filter_kwargs.get("min_web_score"),
-        min_flex_score=filter_kwargs.get("min_flex_score"),
-        min_ai_score=filter_kwargs.get("min_ai_score"),
-        tags=filter_kwargs.get("tags"),
-        tfidf_cluster=filter_kwargs.get("tfidf_cluster"),
-        purpose_keywords=filter_kwargs.get("purpose_keywords"),
-        noga_code=filter_kwargs.get("noga_code"),
-        noga_label=filter_kwargs.get("noga_label"),
-        noga_level=filter_kwargs.get("noga_level"),
-        exclude_tags=filter_kwargs.get("exclude_tags"),
-        exclude_review_status=filter_kwargs.get("exclude_review_status"),
-        exclude_canton=filter_kwargs.get("exclude_canton"),
-        exclude_contact_status=filter_kwargs.get("exclude_contact_status"),
-        exclude_noga_code=filter_kwargs.get("exclude_noga_code"),
-        exclude_noga_label=filter_kwargs.get("exclude_noga_label"),
-        exclude_noga_level=filter_kwargs.get("exclude_noga_level"),
-        business_model=filter_kwargs.get("business_model"),
-        active_only=filter_kwargs.get("active_only", True),
-    )
+    count_q = _apply_filters(db.query(sqlfunc.count(Company.id)), **export_filter_kwargs(filter_kwargs))
     total_matching: int = count_q.scalar() or 0
     # Cap the total reported to the tier limit so the progress bar is accurate.
     total = min(total_matching, row_limit) if row_limit is not None else total_matching
@@ -153,30 +152,7 @@ def run_csv_export(
                 page=page,
                 page_size=_BATCH,
                 sort=filter_kwargs.get("sort", "-updated"),
-                name_filter=filter_kwargs.get("q"),
-                uid_filter=filter_kwargs.get("uid"),
-                canton=filter_kwargs.get("canton"),
-                review_status=filter_kwargs.get("review_status"),
-                contact_status=filter_kwargs.get("contact_status"),
-                google_searched=filter_kwargs.get("google_searched"),
-                min_web_score=filter_kwargs.get("min_web_score"),
-                min_flex_score=filter_kwargs.get("min_flex_score"),
-                min_ai_score=filter_kwargs.get("min_ai_score"),
-                tags=filter_kwargs.get("tags"),
-                tfidf_cluster=filter_kwargs.get("tfidf_cluster"),
-                purpose_keywords=filter_kwargs.get("purpose_keywords"),
-                noga_code=filter_kwargs.get("noga_code"),
-                noga_label=filter_kwargs.get("noga_label"),
-                noga_level=filter_kwargs.get("noga_level"),
-                exclude_tags=filter_kwargs.get("exclude_tags"),
-                exclude_review_status=filter_kwargs.get("exclude_review_status"),
-                exclude_canton=filter_kwargs.get("exclude_canton"),
-                exclude_contact_status=filter_kwargs.get("exclude_contact_status"),
-                exclude_noga_code=filter_kwargs.get("exclude_noga_code"),
-                exclude_noga_label=filter_kwargs.get("exclude_noga_label"),
-                exclude_noga_level=filter_kwargs.get("exclude_noga_level"),
-                business_model=filter_kwargs.get("business_model"),
-                active_only=filter_kwargs.get("active_only", True),
+                **export_filter_kwargs(filter_kwargs),
             )
             if not companies:
                 break

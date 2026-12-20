@@ -1,3 +1,5 @@
+"""ORM model for org_members: user membership and role in an organisation."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone

@@ -1,3 +1,5 @@
+"""Search-scoring filter lists: Google stopwords, directory domains and TF-IDF stopwords, with default seeding."""
+
 from sqlalchemy.orm import Session
 
 from app.models.google_directory_domain import GoogleDirectoryDomain

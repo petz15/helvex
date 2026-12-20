@@ -1,3 +1,5 @@
+"""ORM model for company_directory_data: facts extracted from business-directory profile pages."""
+
 from __future__ import annotations
 
 from datetime import datetime

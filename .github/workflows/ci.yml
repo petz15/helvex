@@ -12,6 +12,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       ml: ${{ steps.filter.outputs.ml }}
+      arch: ${{ steps.filter.outputs.arch }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -37,6 +38,16 @@ jobs:
               - 'entrypoint.sh'
             frontend:
               - 'frontend/**'
+            # Cross-cutting guards: job ↔ pod whitelists, frontend ↔ API routes, arc42 coverage + links.
+              - 'tests/test_job_whitelists.py'
+            arch:
+              - 'app/**'
+              - 'frontend/src/**'
+              - 'infra/charts/**'
+              - 'docs/arc42/**'
+              - 'scripts/arch_data.py'
+              - 'scripts/gen_arch_docs.py'
+              - 'tests/test_architecture_guards.py'
             ml:
               - 'app/services/ml/cluster_pipeline.py'
               - 'app/services/ml/noga.py'
@@ -72,6 +83,25 @@ jobs:
 
       - name: Dependency vulnerability audit
         run: python -m pip_audit -r requirements.backend.txt
+
+  # Runs on frontend-, Helm- and docs-only changes too; test-backend already covers these on backend changes.
+  arch-guards:
+    needs: changes
+    if: needs.changes.outputs.arch == 'true' && needs.changes.outputs.backend != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.backend.txt "pytest>=9.0.3" pytest-asyncio
+
+      - name: Architecture guards
+        run: python -m pytest tests/test_architecture_guards.py tests/test_job_whitelists.py -v
 
   test-ml-imports:
     needs: changes

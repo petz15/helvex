@@ -1,3 +1,5 @@
+"""ORM model for notes: free-text notes attached to a company."""
+
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, Text, func

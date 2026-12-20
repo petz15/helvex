@@ -16,7 +16,6 @@ from datetime import datetime, timezone
 
 from app.crud import crawler as crawler_crud
 from app.models.company import Company
-from app.models.company_crawl_state import CompanyCrawlState
 from app.models.company_url_candidate import CompanyUrlCandidate
 from app.models.company_web_page import CompanyWebPage
 from app.services.enrichment.crawler_extract import (
@@ -121,83 +120,6 @@ def _cand(db, cid: int, url: str, status: str = "pending") -> CompanyUrlCandidat
     return c
 
 
-def _state(db, cid: int, cand_id: int | None, phase: str, status: str = "crawled"):
-    st = CompanyCrawlState(
-        company_id=cid, selected_url_id=cand_id,
-        crawl_status=status, tier="http", crawl_phase=phase,
-    )
-    db.add(st)
-    db.flush()
-    return st
-
-
-def test_reopen_requires_an_actually_untried_candidate(db):
-    """Idempotent by construction: 'untried' means no company_web_pages row
-    references the candidate, so a genuinely exhausted company stays retired."""
-    # Company 1 — retired, but candidate B was never crawled.
-    _company(db, 1)
-    a = _cand(db, 1, "https://a.ch")
-    b = _cand(db, 1, "https://b.ch")
-    _state(db, 1, a.id, phase="done")
-    db.add(CompanyWebPage(
-        company_id=1, url_candidate_id=a.id, page_type="homepage",
-        url=a.url, crawled=True, crawled_at=datetime.now(timezone.utc),
-    ))
-
-    # Company 2 — retired and every candidate really was tried.
-    _company(db, 2)
-    c = _cand(db, 2, "https://c.ch")
-    _state(db, 2, c.id, phase="done")
-    db.add(CompanyWebPage(
-        company_id=2, url_candidate_id=c.id, page_type="homepage",
-        url=c.url, crawled=True, crawled_at=datetime.now(timezone.utc),
-    ))
-    db.commit()
-
-    assert crawler_crud.reopen_exhausted_identity(db, batch_size=100) == 1
-    db.commit()
-
-    reopened = db.get(CompanyCrawlState, 1)
-    assert reopened.crawl_phase == "identity"
-    assert reopened.crawl_status == "pending"
-    assert reopened.selected_url_id == b.id, "must point at the untried candidate"
-
-    assert db.get(CompanyCrawlState, 2).crawl_phase == "done", "genuinely exhausted"
-
-
-def test_reopen_is_idempotent(db):
-    """Runs in batches until it returns 0 — a second pass must find nothing."""
-    _company(db, 3)
-    a = _cand(db, 3, "https://a.ch")
-    _cand(db, 3, "https://b.ch")
-    _state(db, 3, a.id, phase="done")
-    db.add(CompanyWebPage(
-        company_id=3, url_candidate_id=a.id, page_type="homepage",
-        url=a.url, crawled=True, crawled_at=datetime.now(timezone.utc),
-    ))
-    db.commit()
-
-    assert crawler_crud.reopen_exhausted_identity(db, batch_size=100) == 1
-    db.commit()
-    assert crawler_crud.reopen_exhausted_identity(db, batch_size=100) == 0
-
-
-def test_reopen_ignores_rejected_candidates(db):
-    """A candidate rejected as a directory/PDF must not be re-selected."""
-    _company(db, 4)
-    a = _cand(db, 4, "https://a.ch")
-    _cand(db, 4, "https://notice.pdf", status="rejected")
-    _state(db, 4, a.id, phase="done")
-    db.add(CompanyWebPage(
-        company_id=4, url_candidate_id=a.id, page_type="homepage",
-        url=a.url, crawled=True, crawled_at=datetime.now(timezone.utc),
-    ))
-    db.commit()
-
-    assert crawler_crud.reopen_exhausted_identity(db, batch_size=100) == 0
-    assert db.get(CompanyCrawlState, 4).crawl_phase == "done"
-
-
 # ── Extraction sharding ───────────────────────────────────────────────────────
 
 def test_extraction_shards_are_disjoint_and_complete(db):
@@ -279,30 +201,6 @@ def test_hardcoded_harvest_floor_matches_intent():
     for valuable in ("local.ch", "treuhandvergleich.ch"):
         assert valuable in CRAWL_BLOCKED_DOMAINS
         assert valuable in DIRECTORY_CRAWL_DOMAINS
-
-
-def test_purge_rejects_non_page_candidates(db):
-    """PDFs and assets were stored as candidate "websites" and crawled as
-    homepages; crawling a SHAB-notice PDF harvests other companies' UIDs."""
-    _company(db, 50)
-    _cand(db, 50, "https://x.ch/")
-    _cand(db, 50, "https://x.ch/SHAB_Meldungen.pdf")
-    _cand(db, 50, "https://x.ch/logo.svg")
-    db.commit()
-
-    n, last = crawler_crud.purge_non_page_candidates(db, batch_size=100)
-    assert n == 2 and last is not None
-    db.commit()
-
-    alive = {
-        c.url for c in db.query(CompanyUrlCandidate)
-        .filter(CompanyUrlCandidate.company_id == 50,
-                CompanyUrlCandidate.status != "rejected").all()
-    }
-    assert alive == {"https://x.ch/"}
-    # Idempotent — a second full pass finds nothing left to reject.
-    n2, _ = crawler_crud.purge_non_page_candidates(db, batch_size=100)
-    assert n2 == 0
 
 
 # ── Extraction concurrency safety ─────────────────────────────────────────────

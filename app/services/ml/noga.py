@@ -1,3 +1,7 @@
+"""NOGA 2025 classifier core: hybrid pgvector similarity (language-matched) + token overlap, level by level, with
+ancestry path and confidence.
+"""
+
 from __future__ import annotations
 
 import json

@@ -1,3 +1,5 @@
+"""Router package. Each submodule defines an APIRouter that app/main.py mounts under /api/v1."""
+
 from app.api.routes.admin import router as admin_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.billing import router as billing_router

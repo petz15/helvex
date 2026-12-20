@@ -1,3 +1,5 @@
+"""ORM model for company_crawl_state: per-company crawl phase, tier, status and retry schedule."""
+
 from __future__ import annotations
 
 from datetime import datetime

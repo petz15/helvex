@@ -1,3 +1,5 @@
+"""Pydantic DTOs for users, orgs, tokens and auth requests (register, password and email changes)."""
+
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
