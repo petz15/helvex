@@ -17,7 +17,7 @@ More specific rules live next to the code: [app/services/jobs/CLAUDE.md](app/ser
 ## Git
 
 - **Interactive sessions:** never create git commits.
-- **Autonomous runs** (cloud sessions, scheduled tasks, headless `claude -p`, agent worktrees): branch `agent/<short-task>` from `origin/prod_init` (the trunk; `main` is stale), commit there, push and open a PR into `prod_init` with the template. Merging does not deploy. Never push to `main` or `prod_init`, never merge, never force-push. Use `/agent-task`.
+- **Autonomous runs** (cloud sessions, scheduled tasks, headless `claude -p`, agent worktrees): branch `agent/<short-task>` from `origin/prod_init` (the trunk; `main` is stale), commit there, push and open a PR into `prod_init` with the template, self-review with `/code-review`, then enable auto-merge (`gh pr merge --auto --squash`) unless the PR is a draft or touches protected paths. Merging does not deploy. Never push to `main` or `prod_init`, never merge directly or with `--admin`, never force-push. Use `/agent-task`.
 
 ## Refactor mode (active until further notice)
 

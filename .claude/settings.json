@@ -15,7 +15,8 @@
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(git show:*)",
-      "Bash(git branch:*)"
+      "Bash(git branch:*)",
+      "Bash(gh pr merge --auto --squash)"
     ],
     "ask": [
       "Bash(kubectl:*)",
@@ -25,7 +26,6 @@
       "Bash(alembic upgrade:*)",
       "Bash(alembic downgrade:*)",
       "Bash(alembic revision:*)",
-      "Bash(gh pr merge:*)",
       "Edit(/alembic/versions/**)",
       "Write(/alembic/versions/**)",
       "Edit(/app/services/billing/**)",
@@ -45,7 +45,9 @@
       "Bash(git push origin main:*)",
       "Bash(git push origin prod_init:*)",
       "Bash(git push origin HEAD:main:*)",
-      "Bash(git push origin HEAD:prod_init:*)"
+      "Bash(git push origin HEAD:prod_init:*)",
+      "Bash(gh pr merge --admin:*)",
+      "Bash(gh pr merge * --admin:*)"
     ]
   },
   "hooks": {

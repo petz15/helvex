@@ -1,13 +1,11 @@
 name: Claude review
 
-# Automatic Claude code review on agent PRs (branches agent/**).
+# On-demand Claude code review: comment "@claude review" on a PR (owner only).
+# Agent PRs are self-reviewed with /code-review before they are opened (see /agent-task).
 # Needs: the Claude GitHub App installed on the repo, and the repo secret
 # CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` locally; it bills your subscription).
-# Human PRs can request a review by commenting "@claude review".
 
 on:
-  pull_request:
-    types: [opened, ready_for_review]
   issue_comment:
     types: [created]
 
@@ -20,13 +18,9 @@ permissions:
 jobs:
   review:
     if: |
-      (github.event_name == 'pull_request' &&
-       startsWith(github.head_ref, 'agent/') &&
-       !github.event.pull_request.draft) ||
-      (github.event_name == 'issue_comment' &&
-       github.event.issue.pull_request &&
-       contains(github.event.comment.body, '@claude review') &&
-       github.event.comment.author_association == 'OWNER')
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '@claude review') &&
+      github.event.comment.author_association == 'OWNER'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5

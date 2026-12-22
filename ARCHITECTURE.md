@@ -2093,7 +2093,8 @@ Build context optimization: `.dockerignore` excludes `.venv`, `frontend/node_mod
 Agents work on `agent/**` branches (rules in `CLAUDE.md`, `/agent-task` skill; Stop hook `.claude/hooks/stop-gate.sh` runs pytest/ruff/frontend lint before an agent may finish).
 
 - `agent-pr-guard.yml`: on every PR; a no-op except on `agent/**`, where it fails on `[deploy-*]` tags, > 500 changed lines (unless label `large-change`), protected paths (migrations, billing, auth, job claim/worker, infra, .github) without label `needs-human`, and unformatted new Python files.
-- `claude-review.yml`: Claude code review on non-draft agent PRs, or on a PR comment `@claude review` by the owner. Needs the Claude GitHub App and secret `CLAUDE_CODE_OAUTH_TOKEN`.
+- `claude-review.yml`: on-demand Claude code review via a PR comment `@claude review` by the owner. Needs the Claude GitHub App and secret `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Auto-merge:** agents self-review with `/code-review`, then run `gh pr merge --auto --squash`. The `prod_init` ruleset requires `agent-pr-guard`, `test-backend`, `arch-guards`, `test-frontend` (path-skipped jobs count as passed); the repo admin bypasses it, so direct deploy pushes still work. Agent PRs never deploy; the `[deploy-*]` push stays a human step.
 - `postgres-tests.yml`: manual only for now (nightly schedule parked); runs job claim/dispatch/recovery tests (and the full suite, informationally) against `pgvector/pgvector:pg16` via `TEST_DATABASE_URL` in `tests/conftest.py`.
 - `.github/CODEOWNERS` covers the same high-risk paths; `.github/ISSUE_TEMPLATE/agent-task.yml` is the task intake.
 
