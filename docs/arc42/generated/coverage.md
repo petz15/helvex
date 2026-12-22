@@ -6,7 +6,7 @@ How much of the code the hand-written arc42 sections mention by name. A module c
 
 | Item | Covered | Share |
 |---|---|---|
-| modules | 159 / 159 | 100 % (100 % of lines) |
+| modules | 158 / 158 | 100 % (100 % of lines) |
 | job types | 54 / 54 | 100 % |
 | tables | 50 / 50 | 100 % |
 | frontend pages | 46 / 46 | 100 % |
@@ -15,8 +15,8 @@ How much of the code the hand-written arc42 sections mention by name. A module c
 
 | Item | Share |
 |---|---|
-| Modules with a module docstring | 211 / 211 (100 %) |
-| Logic modules referenced by at least one test | 67 / 154 (44 %, 59 % of lines) |
+| Modules with a module docstring | 210 / 210 (100 %) |
+| Logic modules referenced by at least one test | 67 / 153 (44 %, 59 % of lines) |
 
 A module counts as referenced when a test imports it, patches `app.…` inside it, or calls an `/api/v1` URL it serves. Calls through the `crud` facade count for `app.crud` only, so this is a lower bound. Line coverage needs `pytest --cov=app`.
 
@@ -25,8 +25,8 @@ A module counts as referenced when a test imports it, patches `app.…` inside i
 | Module | Lines | Commits (12 mo) | Worst cc |
 |---|---|---|---|
 | `services.ml.cluster_pipeline` | 1422 | 1 | 34 |
-| `services.registry.shab_archive_import` | 1338 | 6 | 43 |
-| `services.registry.sogc_person_extractor` | 1130 | 2 | 51 |
+| `services.registry.shab_archive_import` | 1338 | 7 | 43 |
+| `services.registry.sogc_person_extractor` | 1130 | 3 | 51 |
 | `api.routes.persons` | 1008 | 14 | 29 |
 | `services.billing.payments.worldline_provider` | 922 | 3 | 18 |
 | `services.registry.sogc_preprocessor` | 913 | 1 | 27 |
@@ -51,16 +51,16 @@ A module counts as referenced when a test imports it, patches `app.…` inside i
 | `services.registry.shab_import` | 271 | 1 | 38 |
 | `api.routes.search` | 262 | 8 | 17 |
 | `api.routes.simap` | 260 | 3 | 27 |
-| `crud.boilerplate` | 244 | 6 | 6 |
+| `crud.boilerplate` | 244 | 7 | 6 |
 | `services.platform.providers.gemini` | 241 | 2 | 12 |
 | `api.routes.workspace._shared` | 230 | 3 | 3 |
 | `services.enrichment.geocoding_pipeline` | 223 | 1 | 17 |
 | `services.ingestion.incremental_classify` | 216 | 1 | 13 |
 | `services.platform.providers.openai` | 216 | 2 | 9 |
-| `crud.user` | 212 | 14 | 6 |
-| `services.jobs.job_handlers.shab_archive` | 212 | 4 | 30 |
-| `crud.google_scoring_filter` | 209 | 4 | 5 |
+| `crud.user` | 212 | 15 | 6 |
+| `services.jobs.job_handlers.shab_archive` | 212 | 5 | 30 |
+| `crud.google_scoring_filter` | 209 | 5 | 5 |
 | `services.scoring.claude` | 204 | 1 | 9 |
 | `crud.cluster_registry` | 193 | 3 | 12 |
 | `api.routes.workspace.members` | 190 | 4 | 9 |
-| `run_collector` | 178 | 5 | 11 |
+| `run_collector` | 178 | 6 | 11 |

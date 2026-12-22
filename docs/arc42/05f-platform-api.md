@@ -111,7 +111,7 @@ The shared adapters to Postgres, S3, logging and metrics.
 | `app/metrics.py` | Prometheus metric definitions, exposed at `/metrics` in `main.py`. Not a public path: see §11 R11 before re-enabling monitoring |
 | `alembic/` | ~130 migrations, run in the lifespan under a DB advisory lock |
 | `app/create_admin.py` | CLI to create or manage admin users |
-| `app/api/zefix_client.py`, `app/api/geocoding_client.py`, `app/api/google_search_client.py`, `app/api/shab_client.py` | Backward-compat shims for `app/clients/*`, to be removed ([REVIEW_GUIDE §4](../REVIEW_GUIDE.md), §11 R10) |
+| `app/api/zefix_client.py`, `app/api/google_search_client.py`, `app/api/shab_client.py` | Backward-compat shims for `app/clients/*`, to be removed ([REVIEW_GUIDE §4](../REVIEW_GUIDE.md)) |
 
 ## Data quality and operations
 
