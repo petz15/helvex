@@ -179,6 +179,41 @@ def test_every_web_pipeline_job_is_registered():
     assert not missing, f"placement map references non-existent job types: {missing}"
 
 
+# ── ML-worker preemption set ──────────────────────────────────────────────────
+
+# Crawl jobs yield to queued _ML_ONLY_JOB_TYPES (web_crawl._preempt_watch_for), so
+# an ML job missing from that set waits behind long crawls on the single ML slot.
+# Undecided whether these two belong in the set (arc42 §11 R16); until then they
+# are listed here so that any *new* drift still fails.
+KNOWN_EXCEPTIONS = {"enrich_web_purpose_sim", "strip_purpose_semantic"}
+
+
+def _ml_non_crawl(whitelist: set[str]) -> set[str]:
+    """ML-worker types that are not web-pipeline (crawl/extract) jobs."""
+    return {j for j in whitelist if not j.startswith("web_")} - KNOWN_EXCEPTIONS
+
+
+def test_ml_only_job_types_are_on_the_ml_worker_whitelist():
+    from app.services.jobs.job_handlers.web_crawl import _ML_ONLY_JOB_TYPES
+
+    missing = sorted(_ML_ONLY_JOB_TYPES - ML)
+    assert not missing, (
+        f"_ML_ONLY_JOB_TYPES lists types the ml-worker cannot claim: {missing}. "
+        "Add them to JOB_TYPE_WHITELIST in ml-worker-deployment.yaml or drop them from the set."
+    )
+
+
+def test_ml_worker_non_crawl_types_are_in_ml_only_job_types():
+    from app.services.jobs.job_handlers.web_crawl import _ML_ONLY_JOB_TYPES
+
+    missing = sorted(_ml_non_crawl(ML) - _ML_ONLY_JOB_TYPES)
+    assert not missing, (
+        f"ml-worker whitelists non-crawl types absent from _ML_ONLY_JOB_TYPES: {missing}. "
+        "Crawls will not yield to them. Add them to the set in web_crawl.py, or to "
+        "KNOWN_EXCEPTIONS here with a reason."
+    )
+
+
 # ── Known-hazard snapshot ─────────────────────────────────────────────────────
 
 # Scenarios other than prod's. The orphan sets are asserted rather than merely
