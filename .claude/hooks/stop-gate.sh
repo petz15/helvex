@@ -21,6 +21,10 @@ out=$("$py" -m ruff check app/ 2>&1) || fail "ruff check app/ failed" "$out"
 out=$("$py" -m pytest -x -q -p no:cacheprovider 2>&1) || fail "pytest failed" "$out"
 
 base=$(git merge-base HEAD origin/prod_init 2>/dev/null || echo HEAD)
+new_py=$( { git diff --name-only --diff-filter=A "$base" -- '*.py'; git ls-files --others --exclude-standard -- '*.py'; } | sort -u)
+if [ -n "$new_py" ]; then
+  out=$("$py" -m ruff format --check $new_py 2>&1) || fail "new Python files are not formatted (run: python -m ruff format <file>)" "$out"
+fi
 if git diff --name-only "$base" -- frontend/ | grep -q . || git status --porcelain -- frontend/ | grep -q .; then
   out=$(cd frontend && npm run lint 2>&1) || fail "frontend lint failed" "$out"
 fi

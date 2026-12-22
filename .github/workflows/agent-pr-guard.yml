@@ -67,6 +67,6 @@ jobs:
         run: |
           new=$(git diff --name-only --diff-filter=A "$BASE...$HEAD" -- '*.py')
           if [ -n "$new" ]; then
-            pip install -q ruff
+            pip install -q "ruff==0.15.12"
             python -m ruff format --check $new
           fi

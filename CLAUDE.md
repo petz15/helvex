@@ -36,7 +36,7 @@ Goal: smaller and simpler code without behavior change. Success = lines and conc
 
 All must pass; quote the output in the PR (autonomous) or the final report (interactive):
 - `python -m pytest` (≈390 tests, ~1 min, in-memory SQLite, no Postgres needed)
-- `python -m ruff check app/`
+- `python -m ruff check app/`, and `python -m ruff format <file>` on every **new** Python file (never reformat existing files: it bloats the diff)
 - `frontend/` changed → `cd frontend && npx tsc --noEmit && npm run lint && npm run build`
 
 On `agent/*` branches a Stop hook ([.claude/hooks/stop-gate.sh](.claude/hooks/stop-gate.sh)) runs these and blocks finishing until they pass. If something cannot pass, open a **draft** PR that says exactly what fails and why.
