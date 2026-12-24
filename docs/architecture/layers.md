@@ -127,7 +127,7 @@ flowchart LR
   services_scoring -->|4| models
   services_scoring -->|1| services_billing
   services_scoring -->|1| services_ml
-  web__deps_auth_shims_ -->|4| clients
+  web__deps_auth_shims_ -->|3| clients
   web__deps_auth_shims_ -->|3| core
   web__deps_auth_shims_ -->|1| crud
   web__deps_auth_shims_ -->|5| models
@@ -211,7 +211,6 @@ Rule: core < models < schemas/clients < crud < services < web/api.routes < entry
 
 | shim | importers |
 |---|---|
-| `app.api.geocoding_client` | — (safe to delete in-app; check tests) |
 | `app.api.google_search_client` | — (safe to delete in-app; check tests) |
 | `app.api.shab_client` | — (safe to delete in-app; check tests) |
 | `app.api.zefix_client` | — (safe to delete in-app; check tests) |
@@ -236,8 +235,8 @@ Rule: core < models < schemas/clients < crud < services < web/api.routes < entry
 | `app.services.ingestion.collection` | 10 |
 | `app.services.ml.noga` | 10 |
 | `app.models.payment_transaction` | 9 |
-| `app.crud.app_setting` | 8 |
 | `app.crud.crawler` | 8 |
+| `app.crud.app_setting` | 8 |
 | `app.services.platform.s3_client` | 8 |
 | `app.services.enrichment.crawler_common` | 7 |
 | `app.services.billing.credits` | 7 |
@@ -296,7 +295,6 @@ Rule: core < models < schemas/clients < crud < services < web/api.routes < entry
 
 May still be used by tests, scripts, alembic or string-based dispatch — verify before deleting.
 
-- `app.api.geocoding_client`
 - `app.api.google_search_client`
 - `app.api.shab_client`
 - `app.api.zefix_client`

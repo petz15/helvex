@@ -2,7 +2,7 @@
 
 # 11.1 Code-level findings (generated)
 
-29 findings at commit `0888a15`. Interactive version: the Overview tab of the architecture viewer.
+28 findings at commit `f9d9e1f`. Interactive version: the Overview tab of the architecture viewer.
 
 | Severity | Finding | Detail |
 |---|---|---|
@@ -22,16 +22,15 @@
 | serious | Import cycle across 2 modules | services.enrichment.web_enrichment, services.ingestion.zefix_import |
 | warning | Web-pod blacklist out of sync with ml-worker | Applies when only ml-worker is enabled. Would run nowhere: none. Would also run on web: strip_purpose_semantic, web_crawl_content, web_crawl_content_playwright, web_crawl_external, web_crawl_http, web_crawl_playwright, web_extract. |
 | warning | 79 non-admin endpoints have no frontend caller | Could be external API, webhooks, or dead code. Filter the API view by “No frontend caller”. |
-| warning | Shim `app.api.geocoding_client` has no app importer | Nothing in app/ or tests/ imports it. Safe to delete. |
 | warning | Shim `app.api.google_search_client` has no app importer | Nothing in app/ imports it, but tests still do, so it is not unused yet: tests/test_google_search_client.py. Point those tests at app.clients, then delete the shim. |
 | warning | Shim `app.api.shab_client` has no app importer | Nothing in app/ imports it, but tests still do, so it is not unused yet: tests/test_shab_import_regressions.py. Point those tests at app.clients, then delete the shim. |
 | warning | Shim `app.api.zefix_client` has no app importer | Nothing in app/ imports it, but tests still do, so it is not unused yet: tests/test_shab_import_regressions.py, tests/test_zefix_client.py. Point those tests at app.clients, then delete the shim. |
 | warning | Hotspot `app.api.routes.persons` has no test that references it | 14 commits in 12 months, worst function cc=29. Add characterization tests before refactoring. |
 | warning | Hotspot `app.services.scoring.claude_classify` has no test that references it | 3 commits in 12 months, worst function cc=122. Add characterization tests before refactoring. |
 | warning | Hotspot `app.clients.uid_client` has no test that references it | 13 commits in 12 months, worst function cc=26. Add characterization tests before refactoring. |
-| info | Hotspot `app.crud.company` | 54 commits in 12 months, most complex function cc=114, 1223 lines. |
-| info | Hotspot `app.api.routes.jobs` | 72 commits in 12 months, most complex function cc=20, 2302 lines. |
+| info | Hotspot `app.crud.company` | 55 commits in 12 months, most complex function cc=114, 1223 lines. |
+| info | Hotspot `app.api.routes.jobs` | 73 commits in 12 months, most complex function cc=20, 2302 lines. |
+| info | Hotspot `app.services.jobs.job_handlers.web_crawl` | 16 commits in 12 months, most complex function cc=73, 1999 lines. |
 | info | Hotspot `app.api.routes.companies.detail` | 24 commits in 12 months, most complex function cc=46, 888 lines. |
-| info | Hotspot `app.services.jobs.job_handlers.web_crawl` | 15 commits in 12 months, most complex function cc=73, 1999 lines. |
 | info | Hotspot `app.api.routes.billing.webhooks` | 8 commits in 12 months, most complex function cc=130, 516 lines. |
 | info | Wide table `companies` (81 columns) | Candidate for splitting by concern. |
