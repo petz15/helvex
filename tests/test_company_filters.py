@@ -279,7 +279,12 @@ def test_tfidf_cluster_without_junction_tables_matches_pipe_column(seeded, monke
     assert _names(seeded, tfidf_cluster="soft") == []  # whole segments only
 
 
-def test_exclude_purpose_keywords_raises(seeded):
-    """ArrayOfText has no .any() comparator, on SQLite or Postgres, so this filter errors."""
-    with pytest.raises(AttributeError):
-        _query(seeded, exclude_purpose_keywords="erp")
+@pytest.mark.parametrize("value, expected", [
+    ("erp", [B, Z]),
+    ("food, cloud", [E, Z]),
+    ("it", ACTIVE),  # exact match only: "it" is not a substring match
+])
+def test_exclude_purpose_keywords(seeded, value, expected):
+    q = _query(seeded, exclude_purpose_keywords=value)
+    assert sorted(c.name for c in q) == sorted(expected)
+    assert q.count() == len(expected)

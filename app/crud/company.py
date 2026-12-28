@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import date
 from typing import Any
 
-from sqlalchemy import case, func, nullslast, or_, text as _text
+from sqlalchemy import case, exists, func, nullslast, or_, text as _text
 from sqlalchemy.orm import Session
 
 from app.models.company import Company
@@ -176,7 +176,6 @@ def _apply_filters(query, *, name_filter, uid_filter=None, canton, review_status
     elif contact_status:
         query = query.filter(Company.contact_status == contact_status)
     if google_searched in ("yes", "no", "no_result"):
-        from sqlalchemy import exists
         from app.models.company_search_result import CompanySearchResult
         _searched_exists = exists().where(CompanySearchResult.company_id == Company.id)
         if google_searched == "yes":
@@ -298,10 +297,13 @@ def _apply_filters(query, *, name_filter, uid_filter=None, canton, review_status
                 )
             )
     if exclude_purpose_keywords:
-        for term in [t.strip() for t in exclude_purpose_keywords.split(",") if t.strip()]:
+        terms = [t.strip() for t in exclude_purpose_keywords.split(",") if t.strip()]
+        if terms:
             query = query.filter(
-                Company.purpose_keywords_arr.is_(None)
-                | ~Company.purpose_keywords_arr.any(term)
+                ~exists().where(
+                    CompanyPurposeKeyword.company_id == Company.id,
+                    CompanyPurposeKeyword.keyword.in_(terms),
+                )
             )
     if exclude_ai_category:
         for term in [t.strip() for t in exclude_ai_category.split(",") if t.strip()]:
