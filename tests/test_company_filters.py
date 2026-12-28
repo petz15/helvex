@@ -282,9 +282,19 @@ def test_tfidf_cluster_without_junction_tables_matches_pipe_column(seeded, monke
 @pytest.mark.parametrize("value, expected", [
     ("erp", [B, Z]),
     ("food, cloud", [E, Z]),
-    ("it", ACTIVE),  # exact match only: "it" is not a substring match
+    ("er", ACTIVE),  # exact match only: "er" is a substring of "erp" but not a keyword
 ])
 def test_exclude_purpose_keywords(seeded, value, expected):
     q = _query(seeded, exclude_purpose_keywords=value)
     assert sorted(c.name for c in q) == sorted(expected)
     assert q.count() == len(expected)
+
+
+@pytest.mark.parametrize("include, exclude, expected", [
+    ("erp", "cloud", [E]),
+    ("cloud, erp", "food", [A, E]),
+    ("erp", "erp", []),
+])
+def test_purpose_keywords_include_and_exclude(seeded, include, exclude, expected):
+    q = _query(seeded, purpose_keywords=include, exclude_purpose_keywords=exclude)
+    assert sorted({c.name for c in q}) == sorted(expected)
