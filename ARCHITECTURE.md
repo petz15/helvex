@@ -430,7 +430,7 @@ The `/api/v1/jobs/csv-export/status` response now includes nudge fields:
 | POST | `/api/v1/map/geocode-address` | Geocode a user-supplied address string → lat/lon |
 | GET | `/api/v1/map/bounds` | Leaflet map data within viewport bounds (clustered or detailed) |
 
-**Geocoding flow** (`app/api/geocoding_client.py`):
+**Geocoding flow** (`app/clients/geocoding_client.py`):
 
 The `geocode_address(address)` function attempts three fallback strategies in order:
 
@@ -1158,7 +1158,7 @@ Two pluggable providers. Active provider is controlled by the `google_search_pro
 - Quota tracked in `app_settings` table; resets daily
 - `web_enrichment.py` dispatches to the active provider; scoring pipeline is identical for both
 
-### Geocoding — `app/api/geocoding_client.py`
+### Geocoding — `app/clients/geocoding_client.py`
 
 Two offline data sources (no API key):
 
@@ -2031,7 +2031,7 @@ The geocoding DB (`data/geocoding.db`) is downloaded and indexed at build time (
 
 `ml-base` is re-built when any of these change:
 - `requirements.txt` (pip layer)
-- `app/api/geocoding_client.py` (geocoding build logic)
+- `app/clients/geocoding_client.py` (geocoding build logic)
 - `Dockerfile.ml-base`
 
 ### Backend (`Dockerfile`)
@@ -2048,7 +2048,7 @@ Build args `INSTALL_SPACY_MODEL=false` and `BUILD_GEOCODING_DB=false` are passed
 1. Install system packages
 2. `pip install -r requirements.txt`
 3. `spacy download de_core_news_md`
-4. Copy only `app/__init__.py`, `app/api/__init__.py`, `app/api/geocoding_client.py`
+4. Copy only `app/__init__.py`, `app/clients/__init__.py`, `app/clients/geocoding_client.py`
 5. Build geocoding DB (`_load_plz_table()` + `build_geocoding_db()`)
 6. `chown -R 1000:1000 /app/data`
 
@@ -2594,9 +2594,7 @@ change — frontend badge, tier gating, filters — deliberately deferred).
   `recalculate_google_scores`) now calls `compute_verdict` directly instead of
   `classify_search_results` — so a fresh Google/ScrapingDog search **never** sets a
   positive `website_status` by itself anymore; only an actual crawl does.
-  `classify_search_results` itself is unchanged and still callable (kept as a documented
-  crawl-ordering helper per the design doc's §3.4), it's just no longer wired into any
-  persisted verdict. Candidate creation for the crawler (`company_url_candidates` via
+  `classify_search_results` was later deleted as dead code. Candidate creation for the crawler (`company_url_candidates` via
   `_sync_url_candidates`) was decoupled from the verdict in the same change — it used to
   run only `if enriched` (i.e. only on a positive verdict), which would have starved the
   crawl queue entirely once fresh searches stopped producing positive verdicts; it now
@@ -2652,11 +2650,6 @@ into `website_url` regardless of quality — and, since identity rework phase 3,
     **unreachable**; otherwise `Verdict(None, None, 0, None)` — **unknown**, regardless of search score. No
     search-snippet fallback exists anymore. Crawl batches also write none/unreachable directly via
     `crud.crawler.sync_terminal_website_status`.
-- **`classify_search_results`** still exists (scores search results into
-  verified/confirmed/likely/social_only/directory_only/none by domain bucket + score vs
-  `website_confirmed_search_score`/`website_likely_search_score`), but per the design
-  doc's §3.4 it was demoted, and today it has **no callers at all** (dead code, arc42 §11 R10). Its output is never
-  persisted to `companies.website_status`/`website_url`.
 - **`web_score` from crawl confidence:** `compute_verdict` returns `web_score = round(best_confidence × 100)` from the winning extract (or `0` for a crawled-but-`NONE` verdict, or `None` for never-crawled). `handle_web_extract`, `recompute_website_status`, and now `enrich_company_website`/the rescore paths all write this to `companies.web_score` and recompute `combined_score`. The old ±delta (`adjust_web_score_for_extraction`) is kept for backward-compat but no longer called on the main path.
 - **Purpose-site semantic similarity (`purpose_sim`):** `company_web_extract.purpose_sim` (float 0–1) stores cosine similarity between the Zefix `purpose` embedding and the crawled site description/keywords embedding. Computed by ML-worker job `enrich_web_purpose_sim` (in `noga.py`). Migration `0110`. Trigger via `POST /api/v1/admin/jobs/crawler/enrich-purpose-sim` (UI: crawler admin page).
 - **Impressum/contact page bonus:** `resolve_company_extract` accepts `page_types: list[str] | None`. If `impressum` or `contact` is present in the fetched pages for a candidate, one extra signal is added to the base coverage count, raising base confidence.

@@ -129,62 +129,6 @@ class Verdict:
     ambiguous: bool = False
 
 
-# ── Search-only (provisional) ────────────────────────────────────────────────
-
-def classify_search_results(
-    scored_results: list[dict],
-    directory_domains: set[str],
-    thr: Thresholds,
-) -> Verdict:
-    """Score-only classification of search results — crawl-queue prioritizer.
-
-    NOT wired into the persisted company-level verdict (see module docstring —
-    identity rework phase 3 demoted this to ordering input only). Kept as a
-    standalone helper: still useful for reasoning about what a raw search score
-    implies, e.g. to help order which candidate the crawler tries first.
-
-    scored_results: google_search_results_raw rows ({link, score, ...}).
-    """
-    own: list[dict] = []
-    has_social = False
-    has_directory = False
-    own_domains: set[str] = set()
-
-    for r in scored_results:
-        link = (r.get("link") or "").strip()
-        if not link:
-            continue
-        bucket = scoring.classify_domain(link, directory_domains)
-        if bucket == "own":
-            own.append(r)
-        elif bucket == "social":
-            has_social = True
-        elif bucket == "directory":
-            has_directory = True
-
-    if own:
-        best = max(own, key=lambda r: r.get("score") or 0)
-        best_score = int(best.get("score") or 0)
-        # Count distinct own-domains that clear the likely bar — early multi-site hint.
-        for r in own:
-            if int(r.get("score") or 0) >= thr.likely_score:
-                dom = scoring._root_domain(r.get("link") or "")
-                if dom:
-                    own_domains.add(dom)
-        count = max(1, len(own_domains))
-        if best_score >= thr.confirmed_score:
-            return Verdict(CONFIRMED, best["link"], count, best_score)
-        # Below the confirmed bar we keep the link (so the crawler can verify it)
-        # but mark it merely "likely" — the post-crawl pass will confirm or drop it.
-        return Verdict(LIKELY, best["link"], count, best_score)
-
-    if has_social:
-        return Verdict(SOCIAL_ONLY, None, 0, 10)   # searched; social profile only
-    if has_directory:
-        return Verdict(DIRECTORY_ONLY, None, 0, 5)  # only registry/directory entries
-    return Verdict(NONE, None, 0, 0)                # nothing credible found
-
-
 # ── Post-crawl (authoritative) ───────────────────────────────────────────────
 
 def _extract_tier(
@@ -324,7 +268,5 @@ def compute_verdict(
         return Verdict(NONE, None, 0, 0)
 
     # Still in flight — unknown. A raw search snippet is not trusted as a
-    # company-facing verdict (identity rework phase 3, "cut pre-crawl scoring");
-    # classify_search_results still exists as a crawl-queue-ordering helper, but
-    # its output is not surfaced here.
+    # company-facing verdict (identity rework phase 3, "cut pre-crawl scoring").
     return Verdict(None, None, 0, None)
