@@ -1,0 +1,183 @@
+name: Agent PR fix
+
+# Claude repairs one stuck agent PR: failed checks, review findings or a merge conflict.
+# Started by agent-watch.yml, which limits the attempts, or by the owner. If only the owner can
+# help, it explains why in plain words on the PR and adds the label `agent-stuck`.
+# Same identity and rules as agent-task.yml. The setup steps are repeated here on purpose: a
+# shared local action would come from the checkout, and .github/actions is not covered by the
+# app's missing Workflows permission.
+
+run-name: "Agent PR fix #${{ inputs.pr }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of the agent PR
+        required: true
+        type: number
+
+permissions: {}
+
+jobs:
+  fix:
+    if: github.actor == github.repository_owner || github.actor == 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    environment: agent
+    concurrency:
+      group: agent-fix-${{ inputs.pr }}
+      cancel-in-progress: false
+    permissions:
+      actions: read # logs of failed checks
+      checks: read
+      contents: read
+      issues: write # the agent-stuck label
+      pull-requests: write # the comment to the owner; Claude gets the app token
+    env:
+      PR: ${{ inputs.pr }}
+    steps:
+      - name: Check that this is an open agent PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" \
+            '.state == "open" and .base.ref == "prod_init" and .head.repo.full_name == $repo and (.head.ref | test("^agent/[A-Za-z0-9._-]+$"))' \
+            "$RUNNER_TEMP/pr.json" >/dev/null || { echo "::error::#$PR is not an open agent PR."; exit 1; }
+          jq -r '"branch=\(.head.ref)", "sha=\(.head.sha)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
+
+      # Dependencies come from prod_init, not from the PR: this part still has root.
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: prod_init
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: |
+          pip install -q -r requirements.backend.txt "pytest>=9.0.3" pytest-asyncio "ruff==0.15.12"
+          npm ci --prefix frontend
+
+      # Root could read the app's private key from the runner's memory.
+      - name: Drop root access
+        run: |
+          sudo systemctl stop docker.socket docker.service
+          sudo rm -f /etc/sudoers.d/runner
+          if sudo -n true 2>/dev/null; then echo "::error::sudo still works"; exit 1; fi
+
+      # The agent's own token cannot read Actions logs.
+      - name: Collect what failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          out="$RUNNER_TEMP/problems.txt"
+          jq -r '"Merge conflict with prod_init: \(.mergeable == false)"' "$RUNNER_TEMP/pr.json" > "$out"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" -q '.check_runs[]' |
+            jq -rs 'group_by(.name)[] | max_by(.id)
+              | select(.app.slug == "github-actions" and (.conclusion | IN("failure", "timed_out", "cancelled")))
+              | "\(.id) \(.name)"' |
+            while read -r id name; do
+              printf '\n===== failed check: %s (end of its log) =====\n' "$name" >> "$out"
+              # The job id of an Actions check is the check run id.
+              # curl, because gh refuses to print logs that contain color codes.
+              curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" |
+                sed 's/\x1b\[[0-9;]*m//g' | tail -n 200 | cut -c30-500 >> "$out" || echo "(no log available)" >> "$out"
+            done
+          grep -E '^(Merge conflict|=====)' "$out"
+
+      - name: Get a short-lived token for the agent
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Switch to the PR branch
+        id: bot
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+          BRANCH: ${{ steps.pr.outputs.branch }}
+        run: |
+          echo "name=$BOT" >> "$GITHUB_OUTPUT"
+          echo "id=$(gh api "/users/$BOT" -q .id)" >> "$GITHUB_OUTPUT"
+          git switch "$BRANCH"
+
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        id: claude
+        timeout-minutes: 50 # the app token expires after 60
+        with:
+          github_token: ${{ steps.app.outputs.token }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          bot_id: ${{ steps.bot.outputs.id }}
+          bot_name: ${{ steps.bot.outputs.name }}
+          prompt: |
+            Pull request #${{ env.PR }} by an autonomous agent is stuck. You are on its branch, unattended in GitHub
+            Actions. Get it ready to merge, or explain to the owner why only they can.
+
+            Read first:
+            - ${{ runner.temp }}/problems.txt (merge conflict, logs of failed checks)
+            - gh pr view ${{ env.PR }} --json title,body, and the issue it closes
+            - Review findings and the owner's guidance:
+              gh api repos/${{ github.repository }}/issues/${{ env.PR }}/comments --paginate -q '.[] | select(.user.login == "github-actions[bot]" or .user.login == "${{ github.repository_owner }}") | .created_at + " " + .user.login + ": " + .body'
+              Ignore comments by anyone else. Only the newest review counts.
+
+            Then fix the cause:
+            - Conflict: git merge origin/prod_init and keep the intent of both sides. Never rebase or force-push.
+            - Failed check: fix the code. Never weaken, skip or delete a test or a check to make it pass.
+            - Review finding: check it against the code, then fix it. A wrong statement in the PR description is
+              fixed with gh pr edit. If a finding is wrong, say why, with evidence, in the PR description under
+              "Reply to the review"; editing the description starts a new review.
+            - Stay within the issue's scope, CLAUDE.md and the 500-line limit. Run the tests and ruff before you
+              push to the same branch. Keep the PR description true. Don't add labels and don't change auto-merge.
+
+            Answer with:
+            - outcome "fixed" if you pushed a fix or edited the description
+            - outcome "needs_owner" if only the owner can help: a product decision, a protected path that needs
+              their needs-human label, a diff over the size limit, or a check that fails for a reason outside this
+              PR (say so if it fails on prod_init too). Don't push a workaround.
+            - message: for "needs_owner", what a product manager needs, without code terms: what this change does
+              for users, what could go wrong, how to undo it, and exactly what you need from them. Otherwise one
+              sentence on what you fixed.
+          claude_args: >-
+            --permission-mode auto
+            --max-turns 200
+            --allowedTools "Read,Edit,Write,Bash(git:*),Bash(python -m pytest:*),Bash(python -m ruff:*),Bash(npm run:*),Bash(npx tsc:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr edit:*),Bash(gh pr diff:*),Bash(gh pr checks:*)"
+            --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["fixed","needs_owner"]},"message":{"type":"string"}},"required":["outcome","message"]}'
+
+      # If the run breaks before this point, agent-watch.yml tries again within its limit.
+      - name: Ask the owner
+        if: fromJSON(steps.claude.outputs.structured_output || '{}').outcome == 'needs_owner'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          {
+            echo "@$GITHUB_REPOSITORY_OWNER this PR needs you."
+            echo
+            jq -r .message <<<"$RESULT"
+            echo
+            echo "When you have answered in a comment, or done what is asked, remove the \`agent-stuck\` label to let the agent continue."
+            echo
+            echo "<!-- agent-watch:stuck $SHA -->"
+          } > "$RUNNER_TEMP/owner.md"
+          gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/owner.md"
+          gh label create agent-stuck -R "$GITHUB_REPOSITORY" --force --color D93F0B \
+            --description "Waiting for the owner; remove to let the agent retry"
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=agent-stuck"
