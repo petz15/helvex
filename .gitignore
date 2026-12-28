@@ -44,4 +44,4 @@ scored_known.csv
 
 # Personal Claude Code settings (machine-specific permissions/paths)
 .claude/settings.local.json
-infra/terraform/envs/prod/.terraform/terraform.tfstate
+.terraform/

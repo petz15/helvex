@@ -1,6 +1,6 @@
 name: Agent PR guard
 
-# Machine-checked rules for PRs opened by autonomous agents (branches agent/**).
+# Machine-checked rules for PRs opened by autonomous agents (branches agent/**, or any bot except Renovate).
 # The job always runs, so it can be a required status check; on non-agent PRs
 # every step is skipped and the check passes.
 
@@ -16,16 +16,30 @@ jobs:
   agent-pr-guard:
     runs-on: ubuntu-latest
     env:
-      IS_AGENT: ${{ startsWith(github.head_ref, 'agent/') }}
+      IS_AGENT: ${{ startsWith(github.head_ref, 'agent/') || (github.event.pull_request.user.type == 'Bot' && github.event.pull_request.user.login != 'renovate[bot]') }}
       BASE: ${{ github.event.pull_request.base.sha }}
       HEAD: ${{ github.event.pull_request.head.sha }}
-      LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
       MAX_LINES: 500
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         if: env.IS_AGENT == 'true'
         with:
           fetch-depth: 0
+
+      # The agent's token can add labels too, so a label only counts if the owner was the last to add it.
+      - name: Read the labels the owner added
+        if: env.IS_AGENT == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          CURRENT: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/events" --paginate \
+              -q '.[] | select(.event == "labeled") | {name: .label.name, by: .actor.login}' |
+            jq -rs --argjson current "$CURRENT" --arg owner "$GITHUB_REPOSITORY_OWNER" \
+              'group_by(.name) | map(last | select(.by == $owner) | .name | select(IN($current[]))) | join(",")')
+          echo "Labels added by the owner: ${labels:-none}"
+          echo "LABELS=$labels" >> "$GITHUB_ENV"
 
       - name: No deploy tags in commits or PR title
         if: env.IS_AGENT == 'true'
@@ -50,7 +64,7 @@ jobs:
       - name: Protected paths need a human label
         if: env.IS_AGENT == 'true' && !contains(env.LABELS, 'needs-human')
         run: |
-          hits=$(git diff --name-only "$BASE...$HEAD" | grep -E '^(alembic/versions/|app/services/billing/|app/auth\.py$|infra/|\.github/|app/crud/job_run\.py$|app/services/jobs/job_worker\.py$)' || true)
+          hits=$(git diff --name-only "$BASE...$HEAD" | grep -E '^(alembic/versions/|app/services/billing/|app/auth\.py$|infra/|\.github/|\.claude/(settings\.json$|hooks/)|CLAUDE\.md$|app/crud/job_run\.py$|app/services/jobs/job_worker\.py$)' || true)
           if [ -n "$hits" ]; then
             echo "::error::Protected paths changed. A human must add the 'needs-human' label after looking at:"
             echo "$hits"
