@@ -66,7 +66,7 @@ Report it only if a change makes it worse, or if you think the decision should c
 | `saved_view_alerts` has no scheduler | **Open, needs a product decision** (send time, opt-in) | arc42 R5 |
 | No HA for control plane and DB | **Accepted for now** (cost) | arc42 R1 |
 | Backup prune CronJob disabled | **Accepted until rewritten** | arc42 R2, ARCHITECTURE.md §14 |
-| `app/api/*_client.py` shims: no app importers, some still imported by tests (Viewer → Findings lists which) | **Remove** each once its tests are repointed to `app.clients`. The unused one is a ready cleanup (arc42 R10) | arc42 §5.8 |
+| `app/api/*_client.py` shims: no app importers, some still imported by tests (Viewer → Findings lists which) | **Remove** each once its tests are repointed to `app.clients` | arc42 §5.8 |
 | `ingestion.collection` facade, still widely imported (Viewer → Modules) | **Retire gradually** | arc42 §5.3 |
 | Web-pod blacklist out of sync for single-worker modes | **Accepted** (prod runs both workers). Fix before using single-worker mode | Viewer → Jobs |
 | Routes that query models directly (`routes.persons`, `simap`, `orgs`, `search`, `map`) and the 2.4k-line `routes.jobs` | **Fix incrementally**. Don't copy the pattern into new routes | arc42 §5.8 |
