@@ -303,7 +303,7 @@ def _apply_filters(query, *, name_filter, uid_filter=None, canton, review_status
                 ~exists().where(
                     CompanyPurposeKeyword.company_id == Company.id,
                     CompanyPurposeKeyword.keyword.in_(terms),
-                )
+                ).correlate(Company)
             )
     if exclude_ai_category:
         for term in [t.strip() for t in exclude_ai_category.split(",") if t.strip()]:
