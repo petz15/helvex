@@ -57,7 +57,8 @@ indexes structurally can't.
 `CompanyPurposeKeyword`) for both `tfidf_cluster` and `purpose_keywords`
 filters:
 
-- If junction tables are importable: `query.join(CompanyTfidfCluster).filter(CompanyTfidfCluster.cluster.in_(terms))`
+- If junction tables are importable: an `EXISTS` on the junction table, correlated to `Company`. Not a join:
+  a join returns a company once per matching term, which inflates `COUNT` and shortens `LIMIT` pages.
 - If not: falls back to `.ilike()` pattern-matching against a delimited
   string column (`tfidf_cluster`, `purpose_keywords`) with hand-rolled
   boundary matching (`t`, `t|%`, `%|t`, `%|t|%` — checking a pipe-delimited
@@ -68,10 +69,9 @@ filters:
 sync logic"). Practical implication for review: **if you're reviewing a
 change to cluster or keyword filtering, you have to verify it in both
 branches** — it's easy to fix a bug in the junction-table path and not
-notice the string-matching fallback has the same bug, or vice versa. There's
-no test fixture toggling `HAS_JUNCTION_TABLES` to force coverage of both
-paths (per the knowledge-gaps scan, this whole function has no detected
-test coverage).
+notice the string-matching fallback has the same bug, or vice versa.
+`tests/test_company_filters.py` covers the function and switches
+`HAS_JUNCTION_TABLES` off for the cluster fallback; the keyword fallback is untested.
 
 ## Structural note on `_apply_filters` itself
 

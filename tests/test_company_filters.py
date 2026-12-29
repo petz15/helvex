@@ -265,11 +265,31 @@ def test_filter_returns_expected_companies(seeded, filters, expected):
     assert _names(seeded, **filters) == expected
 
 
-def test_junction_filters_count_one_row_per_matching_term(seeded):
-    """A company matching two terms is one entity but two joined rows, so count() doubles it."""
-    assert _names(seeded, tfidf_cluster="it, software") == [A, E]
-    assert _query(seeded, tfidf_cluster="it, software").count() == 3
-    assert _query(seeded, purpose_keywords="cloud, erp").count() == 3
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"tfidf_cluster": "it, software"},
+        {"purpose_keywords": "cloud, erp"},
+        {"tfidf_cluster": "it, software", "purpose_keywords": "cloud, erp"},
+        {
+            "tfidf_cluster": "it, software",
+            "purpose_keywords": "cloud, erp",
+            "exclude_purpose_keywords": "food",
+        },
+    ],
+    ids=str,
+)
+def test_junction_filters_count_each_company_once(seeded, filters):
+    """Alpha matches both terms but is one company, in the total and across pages."""
+    assert _query(seeded, **filters).count() == 2
+    assert company_crud.count_companies(seeded, **filters) == 2
+    pages = [
+        company_crud.list_companies(
+            seeded, page=p, page_size=1, sort="name", **filters
+        )
+        for p in (1, 2, 3)
+    ]
+    assert [[c.name for c in page] for page in pages] == [[A], [E], []]
 
 
 def test_tfidf_cluster_without_junction_tables_matches_pipe_column(seeded, monkeypatch):
