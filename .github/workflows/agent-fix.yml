@@ -160,9 +160,7 @@ jobs:
         with:
           client-id: ${{ vars.AGENT_APP_CLIENT_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
+          # No permission list, for the same reason as in agent-task.yml.
 
       - name: Switch to the PR branch
         id: bot
@@ -219,7 +217,7 @@ jobs:
             --effort ${{ env.AGENT_EFFORT }}
             --permission-mode auto
             --max-turns 200
-            --allowedTools "Read,Edit,Write,Bash(git:*),Bash(python -m pytest:*),Bash(python -m ruff:*),Bash(npm run:*),Bash(npx tsc:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr edit:*),Bash(gh pr diff:*),Bash(gh pr checks:*)"
+            --allowedTools "Read,Edit,Write,Bash(git:*),Bash(python -m pytest:*),Bash(python -m ruff:*),Bash(npm run:*),Bash(npx tsc:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr edit:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh api -X POST repos/${{ github.repository }}/security-advisories:*)"
             --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["fixed","needs_owner"]},"message":{"type":"string"}},"required":["outcome","message"]}'
 
       # If the run breaks before this point, agent-watch.yml tries again within its limit.

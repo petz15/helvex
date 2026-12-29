@@ -5,7 +5,7 @@ description: Checklist for adding (or removing) a background job type in Helvex 
 
 # New job type
 
-Read [app/services/jobs/CLAUDE.md](../../../app/services/jobs/CLAUDE.md) first. Refactor mode forbids new job types unless the task asks for one.
+Read [app/services/jobs/CLAUDE.md](../../../app/services/jobs/CLAUDE.md) first. CLAUDE.md forbids new job types unless the task asks for one.
 
 If the UI interaction (where the trigger lives, what progress shows) is not specified in the task, **ask** (interactive) or open a draft PR with the question (autonomous).
 

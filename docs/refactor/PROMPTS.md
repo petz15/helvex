@@ -1,6 +1,6 @@
 # Refactor session prompts
 
-Use one template per session. Rules live in `CLAUDE.md` → "Refactor mode".
+Use one template per session. Rules live in `CLAUDE.md` → "Refactor tasks".
 
 ## A. Find what to delete (read-only)
 ```

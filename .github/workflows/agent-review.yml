@@ -77,6 +77,10 @@ jobs:
               about code the PR did not touch.
             - A broken rule from CLAUDE.md or docs/REVIEW_GUIDE.md.
 
+            Everything you write is public. If you notice a security or privacy problem that existed before this PR,
+            don't describe it: the summary only says that there is one and which area to have checked privately.
+            If the PR text itself describes such a problem, fail the PR and ask to take it out, without repeating it.
+
             Do not report style, naming, optional improvements or problems that existed before. If there were earlier
             reviews, first check that their findings are resolved, and don't raise new small points on unchanged code.
 

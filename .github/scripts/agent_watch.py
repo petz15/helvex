@@ -1,8 +1,10 @@
-"""Find agent PRs that are stuck and get them moving again (see .github/workflows/agent-watch.yml).
+"""Keep agent work moving: unstick agent PRs, start the next part of approved plans (see agent-watch.yml).
 
 For each open agent PR: wait while checks run, start the fix workflow when something failed,
 and after MAX_ATTEMPTS ask the owner and add the label `agent-stuck`. State lives in marker
 comments on the PR, so removing the label gives the agent a fresh set of attempts.
+
+For each issue with the label `plan-approved`: when a part (sub-issue) is closed, start the next open one.
 
 Run with DRY_RUN=1 to print the decisions without acting on them.
 """
@@ -19,6 +21,8 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "petz15/helvex")
 OWNER = REPO.split("/")[0]
 BOT = "github-actions[bot]"  # only its comments count as state; the agent has its own account
 STUCK = "agent-stuck"
+APPROVED = "plan-approved"
+STARTED = "agent-ready"
 REVIEW = "agent-review"
 MAX_ATTEMPTS = 3
 RETRY_AFTER = timedelta(minutes=75)  # longer than one fix run can take
@@ -168,6 +172,56 @@ def act(pr: dict, action: str, problems: list[str], checks: list[dict]) -> None:
         gh("api", f"repos/{REPO}/issues/{number}/labels", "-f", f"labels[]={STUCK}")
 
 
+def next_part(parts: list[dict]) -> tuple[str, int | None]:
+    """Return (action, issue number); action is one of: empty, done, wait, start."""
+    if not parts:
+        return "empty", None
+    for part in parts:
+        if part["state"] == "open":
+            started = any(label["name"] == STARTED for label in part["labels"])
+            return ("wait" if started else "start"), part["number"]
+    return "done", None
+
+
+def move_plans(dry_run: bool) -> None:
+    """Start at most one part per run; the next run waits while it is being worked on."""
+    for plan in get_all(
+        f"repos/{REPO}/issues?state=open&labels={APPROVED}&per_page=100"
+    ):
+        number = str(plan["number"])
+        action, part = next_part(
+            get_all(f"repos/{REPO}/issues/{number}/sub_issues?per_page=100")
+        )
+        print(f"Plan #{number}: {action}" + (f" #{part}" if part else ""))
+        if dry_run:
+            continue
+        if action == "done":
+            gh(
+                "issue",
+                "comment",
+                number,
+                "-R",
+                REPO,
+                "--body",
+                f"@{OWNER} all parts of this plan are finished. Nothing is deployed yet: that is your step.",
+            )
+            gh("issue", "close", number, "-R", REPO)
+        elif action == "start":
+            gh(
+                "workflow",
+                "run",
+                "agent-task.yml",
+                "-R",
+                REPO,
+                "--ref",
+                "prod_init",
+                "-f",
+                f"issue={part}",
+            )
+            gh("api", f"repos/{REPO}/issues/{part}/labels", "-f", f"labels[]={STARTED}")
+            return
+
+
 def main() -> None:
     dry_run = bool(os.environ.get("DRY_RUN"))
     scheduled = os.environ.get("GITHUB_EVENT_NAME") in ("schedule", "workflow_dispatch")
@@ -204,6 +258,11 @@ def main() -> None:
         ) as exc:  # one broken PR must not hide the others
             print(f"::error::#{number}: {exc.stderr.strip()}")
             failed = True
+    try:
+        move_plans(dry_run)
+    except subprocess.CalledProcessError as exc:
+        print(f"::error::plans: {exc.stderr.strip()}")
+        failed = True
     if failed:
         raise SystemExit(1)
 

@@ -20,6 +20,15 @@ Argument: an issue number (`#123`) or a task prompt. One task per run.
 9. **Clean up.** `git switch prod_init` so the next task starts from the trunk, not from your branch.
 10. **Stop.** Never merge directly, never use `--admin`, never deploy, never start a second task.
 
+## Security or privacy problem found
+
+One organisation seeing another's data, a leaked secret, a way around login or billing. Unless it is the task itself, don't fix it and don't describe it anywhere public (issue, PR, commit, code comment); the repo is public.
+
+1. Write `$RUNNER_TEMP/advisory.json`: `{"summary": ..., "description": ..., "severity": "low|medium|high|critical", "vulnerabilities": [{"package": {"ecosystem": "other", "name": "helvex"}}]}`. The description says where it is, how you confirmed it, who is affected and how to fix it.
+2. `gh api -X POST repos/<owner>/<repo>/security-advisories --input "$RUNNER_TEMP/advisory.json" -q .html_url`. Only the owner can see the result.
+3. Comment on the issue: `@<owner> I found a security problem outside this task. Details are private: <url>`. If step 2 fails, write that the details could not be saved and which area to check, nothing more.
+4. Continue with the task. If the task itself is a security fix, describe the change neutrally in the PR.
+
 ## When stuck
 
 After two failed attempts at the same problem, stop: open a **draft** PR with what you tried, the exact error and your best hypothesis.

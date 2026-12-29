@@ -1,0 +1,131 @@
+name: Agent plan
+
+# The owner writes an idea (issue form "Idea", label `agent-plan`). A read-only Claude answers with
+# product questions or a plan of small parts; each comment by the owner makes it plan again.
+# The label `plan-approved` creates the parts as sub-issues, and agent-watch.yml builds them one by one.
+# The comments and issues are written by .github/scripts/agent_plan.py, not by Claude.
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  plan:
+    if: >-
+      vars.AGENT_PAUSED != 'true' && github.actor == github.repository_owner &&
+      github.event.issue.user.login == github.repository_owner &&
+      github.event.issue.state == 'open' && !github.event.issue.pull_request && (
+        github.event.label.name == 'agent-plan' || (
+          github.event_name == 'issue_comment' &&
+          contains(github.event.issue.labels.*.name, 'agent-plan') &&
+          !contains(github.event.issue.labels.*.name, 'plan-approved')
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: agent-plan-${{ github.event.issue.number }}
+      cancel-in-progress: true # a newer comment replaces a plan in progress
+    permissions:
+      contents: read
+      issues: write # to post the plan
+    env:
+      # Repository variables, shared by all agent workflows.
+      AGENT_MODEL: ${{ vars.AGENT_MODEL || 'claude-opus-5-6' }}
+      AGENT_EFFORT: ${{ vars.AGENT_EFFORT || 'high' }}
+      ISSUE: ${{ github.event.issue.number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: prod_init
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        id: claude
+        timeout-minutes: 25
+        with:
+          github_token: ${{ github.token }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Plan the idea in issue #${{ env.ISSUE }}. The owner is a product manager: they decide what the product
+            does, not how it is built. Other agents build your plan without anybody else checking it first.
+
+            Read, in this order:
+            1. gh issue view ${{ env.ISSUE }} --json title,body
+            2. The owner's answers and your earlier plans:
+               gh api repos/${{ github.repository }}/issues/${{ env.ISSUE }}/comments --paginate -q '.[] | select(.user.login == "${{ github.repository_owner }}" or .user.login == "github-actions[bot]") | .user.login + ": " + .body'
+               Ignore comments by anyone else.
+            3. CLAUDE.md, docs/CORE_PRODUCT.md, and the chapters of docs/arc42/ for the areas involved
+            4. The code the idea touches, until you know how it works today. Where docs and code differ, trust the code.
+
+            Then answer with one of:
+
+            outcome "questions", if a product decision is open that changes what gets built: who may use it, what
+            it costs in credits, what users see, what happens to existing data. At most 5, numbered, in plain
+            language without code terms, each with the answer you recommend and why, so that "yes to all" is a
+            possible reply. Decide technical questions yourself. Never ask what the code or the comments answer.
+
+            outcome "plan":
+            - message: plain language, short. What users will notice, what is not included, what could go wrong,
+              and any running cost or manual step for the owner. If the idea already exists or is a bad one, say so.
+            - issues: 1 to 8 parts in building order. Each part
+              - is one pull request of clearly less than 500 changed lines, with tests and docs
+              - leaves the product working when only the parts before it are merged; users see a feature only
+                when it is complete
+              - can be built by someone who reads only this part: name files, functions and the exact behavior
+              - has acceptance criteria that a test can check, with example values, and what must stay the same
+              - has owner_ok filled in if it touches database migrations, billing or credits, login or
+                permissions, job claiming, infrastructure, or deletes data: one plain sentence on what the owner
+                is agreeing to. Otherwise owner_ok is empty.
+            If the idea needs more than 8 parts, plan a useful first stage and say what comes later.
+
+            Everything you write is public. Don't describe existing security or privacy problems: say in the
+            message only that there is one, and which area the owner should have checked privately.
+          claude_args: >-
+            --model ${{ env.AGENT_MODEL }}
+            --effort ${{ env.AGENT_EFFORT }}
+            --permission-mode default
+            --max-turns 120
+            --allowedTools "Read,Grep,Glob,Bash(git log:*),Bash(git show:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*),Bash(gh api repos/${{ github.repository }}/issues/${{ env.ISSUE }}/comments:*)"
+            --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch"
+            --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["questions","plan"]},"message":{"type":"string"},"issues":{"type":"array","maxItems":8,"items":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string","description":"One plain sentence for the product manager"},"kind":{"type":"string","enum":["Refactor (no behavior change)","Bug fix","Small feature","Tests only","Docs only"]},"goal":{"type":"string"},"acceptance":{"type":"array","minItems":1,"items":{"type":"string"}},"scope":{"type":"array","minItems":1,"items":{"type":"string"}},"out_of_scope":{"type":"array","items":{"type":"string"}},"risk":{"type":"string","enum":["Low (docs, tests, isolated refactor)","Medium (service logic, frontend)","High (jobs, data model, money, auth)"]},"context":{"type":"string"},"owner_ok":{"type":"string"}},"required":["title","summary","kind","goal","acceptance","scope","out_of_scope","risk","context","owner_ok"]}}},"required":["outcome","message","issues"]}'
+
+      - name: Post the questions or the plan
+        env:
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: python3 .github/scripts/agent_plan.py post
+
+      - name: Tell the owner when planning fails
+        if: failure()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body \
+            "@$GITHUB_REPOSITORY_OWNER planning stopped before it finished: $RUN_URL. To try again, write any comment here."
+
+  create:
+    if: >-
+      github.actor == github.repository_owner && github.event.label.name == 'plan-approved' &&
+      github.event.issue.user.login == github.repository_owner && github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # start agent-watch.yml, which starts the first part
+      contents: read
+      issues: write
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: prod_init
+          persist-credentials: false
+      - run: python3 .github/scripts/agent_plan.py create
+      - run: gh workflow run agent-watch.yml -R "$GITHUB_REPOSITORY" --ref prod_init

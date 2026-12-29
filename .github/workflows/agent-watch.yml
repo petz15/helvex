@@ -2,7 +2,8 @@ name: Agent PR watch
 
 # Finds agent PRs that are stuck (failed check, failed review, merge conflict) and starts
 # "Agent PR fix" for them, at most 3 times per PR. After that it asks the owner and adds the
-# label `agent-stuck`. The logic is in .github/scripts/agent_watch.py. No Claude, no secrets here.
+# label `agent-stuck`. It also starts the next part of a plan with the label `plan-approved`.
+# The logic is in .github/scripts/agent_watch.py. No Claude, no secrets here.
 
 on:
   workflow_run:
@@ -21,6 +22,7 @@ jobs:
         github.event.workflow_run.conclusion != 'skipped' &&
         github.event.workflow_run.head_repository.full_name == github.repository && (
           github.event.workflow_run.name == 'Agent task' ||
+          (github.event.workflow_run.name == 'CI' && github.event.workflow_run.head_branch == 'prod_init') ||
           startsWith(github.event.workflow_run.head_branch, 'agent/')
         )
       ))

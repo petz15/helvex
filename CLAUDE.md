@@ -19,23 +19,35 @@ More specific rules live next to the code: [app/services/jobs/CLAUDE.md](app/ser
 - **Interactive sessions:** never create git commits.
 - **Autonomous runs** (cloud sessions, scheduled tasks, headless `claude -p`, agent worktrees): branch `agent/<short-task>` from `origin/prod_init` (the trunk; `main` is stale), commit there, push and open a PR into `prod_init` with the template, self-review with `/code-review`, then enable auto-merge (`gh pr merge --auto --squash`) unless the PR is a draft or touches protected paths. Merging does not deploy. Never push to `main` or `prod_init`, never merge directly or with `--admin`, never force-push. Use `/agent-task`.
 
-## Refactor mode (active until further notice)
+## Every task
 
-Goal: smaller and simpler code without behavior change. Success = lines and concepts removed. Prompt templates: [docs/refactor/PROMPTS.md](docs/refactor/PROMPTS.md).
-
-- **No behavior change** unless the task says so: same inputs → same outputs, API responses, DB writes, job_runs progress.
 - **One goal per session.** Other problems go under "Noticed, not touched", unfixed.
-- **Delete before you add.** No new abstractions (base classes, registries, factories, generic helpers) unless they remove more code than they add in the same change.
-- **No new dependencies, job types, tables, settings or env vars** during refactor tasks.
 - **Max ~500 changed lines per task, docs included** (CI enforces this on agent PRs). Bigger → stop and propose a split.
-- **Targets:** file ≤ 800 lines, function ≤ 60, route handler ≤ 40. Routes parse input → call one service → return (no queries, loops or business rules in `app/api/routes/`). CRUD = DB access only, services = logic, no layer skipping.
-- **Deletions:** only code the task names or code with zero references in `app/`, `frontend/`, `tests/`, `infra/`, `.github/`, `scripts/`. Removing a job type removes handler, `JOB_HANDLERS` entry, route, frontend trigger/labels, `JOB_TYPE_WHITELIST`/`BLACKLIST` in infra values, dedup config and docs; then the type string must have zero hits (old migrations excepted).
 - **Tests are the spec.** A test failing after your change means the change is wrong; don't edit the test unless the task says so.
+- **Targets for new and changed code:** file ≤ 800 lines, function ≤ 60, route handler ≤ 40. Routes parse input → call one service → return (no queries, loops or business rules in `app/api/routes/`). CRUD = DB access only, services = logic, no layer skipping.
+- **Security and privacy problems stay out of public text.** The repo is public: never describe an unfixed one in issues, PRs, commits, comments or docs. Unattended agents report it as in `/agent-task`; interactive sessions tell the user.
+
+## Features and bug fixes
+
+- **Build what the issue says, nothing extra.** Open product decision (who, what it costs, what users see) → ask, don't guess.
+- **Every acceptance criterion gets a test** that fails without the change. Bug fix: write the failing test first.
+- **New dependency, table, column, setting, env var or job type** only if the issue names it. Reuse what exists first.
+- **`prod_init` stays deployable after every merge.** Users see a feature only when it is complete; until then nothing links to it.
+- **User-visible text** goes in all four files in `frontend/messages/`.
+
+## Refactor tasks (kind "Refactor", or when the user asks for clean-up)
+
+Goal: smaller and simpler code. Success = lines and concepts removed. Prompt templates: [docs/refactor/PROMPTS.md](docs/refactor/PROMPTS.md).
+
+- **No behavior change:** same inputs → same outputs, API responses, DB writes, job_runs progress.
+- **Delete before you add.** No new abstractions (base classes, registries, factories, generic helpers) unless they remove more code than they add in the same change.
+- **No new dependencies, job types, tables, settings or env vars.**
+- **Deletions:** only code the task names or code with zero references in `app/`, `frontend/`, `tests/`, `infra/`, `.github/`, `scripts/`. Removing a job type removes handler, `JOB_HANDLERS` entry, route, frontend trigger/labels, `JOB_TYPE_WHITELIST`/`BLACKLIST` in infra values, dedup config and docs; then the type string must have zero hits (old migrations excepted).
 
 ## Definition of done
 
 All must pass; quote the output in the PR (autonomous) or the final report (interactive):
-- `python -m pytest` (≈390 tests, ~1 min, in-memory SQLite, no Postgres needed)
+- `python -m pytest` (≈540 tests, ~1 min, in-memory SQLite, no Postgres needed)
 - `python -m ruff check app/`, and `python -m ruff format <file>` on every **new** Python file (never reformat existing files: it bloats the diff)
 - `frontend/` changed → `cd frontend && npx tsc --noEmit && npm run lint && npm run build`
 
