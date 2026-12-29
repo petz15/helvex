@@ -24,7 +24,7 @@ permissions: {}
 jobs:
   agent:
     if: >-
-      github.actor == github.repository_owner && (
+      vars.AGENT_PAUSED != 'true' && github.actor == github.repository_owner && (
         github.event_name == 'workflow_dispatch' || (
           github.event.label.name == 'agent-ready' &&
           github.event.issue.user.login == github.repository_owner
@@ -43,8 +43,33 @@ jobs:
       # Repository variables, shared by agent-task, agent-review and agent-fix.
       AGENT_MODEL: ${{ vars.AGENT_MODEL || 'claude-opus-5-6' }}
       AGENT_EFFORT: ${{ vars.AGENT_EFFORT || 'high' }}
+      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" # programs Claude starts do not get the Claude token
       ISSUE: ${{ github.event.issue.number || inputs.issue }}
     steps:
+      # Limits which hosts this machine can reach, so that nothing the agent runs can send code or
+      # tokens elsewhere. The repository variable AGENT_EGRESS_POLICY=audit only records hosts.
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: ${{ vars.AGENT_EGRESS_POLICY || 'block' }}
+          disable-telemetry: ${{ vars.AGENT_EGRESS_POLICY != 'audit' }}
+          allowed-endpoints: >
+            api.anthropic.com:443
+            claude.ai:443
+            downloads.claude.ai:443
+            platform.claude.com:443
+            github.com:443
+            api.github.com:443
+            objects.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            files.pythonhosted.org:443
+            pypi.org:443
+            registry.npmjs.org:443
+            azure.archive.ubuntu.com:80
+            archive.ubuntu.com:80
+            security.ubuntu.com:80
+            packages.microsoft.com:443
+
       # The repo is public: text by strangers must never become the agent's task.
       - name: Check that the issue is open and written by the owner
         id: gate
@@ -77,12 +102,22 @@ jobs:
           pip install -q -r requirements.backend.txt "pytest>=9.0.3" pytest-asyncio "ruff==0.15.12"
           npm ci --prefix frontend
 
-      # Root could read the app's private key from the runner's memory.
-      - name: Drop root access
+      # Root could read the app's private key from the runner's memory. Bubblewrap lets
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB also hide the memory of other processes.
+      - name: Drop root access and check the sandbox
+        env:
+          EGRESS: ${{ vars.AGENT_EGRESS_POLICY || 'block' }}
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo systemctl stop docker.socket docker.service
           sudo rm -f /etc/sudoers.d/runner
           if sudo -n true 2>/dev/null; then echo "::error::sudo still works"; exit 1; fi
+          bwrap --ro-bind / / --unshare-pid --proc /proc true
+          if [ "$EGRESS" = block ] && curl -s -m 10 -o /dev/null https://example.com; then
+            echo "::error::The network is not restricted"; exit 1
+          fi
 
       - name: Get a short-lived token for the agent
         id: app

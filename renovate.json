@@ -5,6 +5,7 @@
   "baseBranches": ["main", "prod_init"],
   "schedule": ["before 6am every weekday"],
   "prConcurrentLimit": 5,
+  "minimumReleaseAge": "7 days",
   "enabledManagers": [
     "github-actions",
     "pip_requirements",

@@ -19,26 +19,28 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: agent-fix-${{ inputs.pr }}
+  cancel-in-progress: false
+
 jobs:
-  fix:
+  # A job of its own: the agent's token cannot read Actions logs, and GitHub serves them from
+  # hosts that the agent's machine should not reach.
+  problems:
     if: github.actor == github.repository_owner || github.actor == 'github-actions[bot]'
     runs-on: ubuntu-latest
-    timeout-minutes: 70
-    environment: agent
-    concurrency:
-      group: agent-fix-${{ inputs.pr }}
-      cancel-in-progress: false
+    timeout-minutes: 10
     permissions:
       actions: read # logs of failed checks
       checks: read
       contents: read
-      issues: write # the agent-stuck label
-      pull-requests: write # the comment to the owner; Claude gets the app token
+      pull-requests: read
     env:
-      # Repository variables, shared by agent-task, agent-review and agent-fix.
-      AGENT_MODEL: ${{ vars.AGENT_MODEL || 'claude-opus-5-6' }}
-      AGENT_EFFORT: ${{ vars.AGENT_EFFORT || 'high' }}
       PR: ${{ inputs.pr }}
+    outputs:
+      branch: ${{ steps.pr.outputs.branch }}
+      sha: ${{ steps.pr.outputs.sha }}
+      text: ${{ steps.problems.outputs.text }}
     steps:
       - name: Check that this is an open agent PR
         id: pr
@@ -50,6 +52,70 @@ jobs:
             '.state == "open" and .base.ref == "prod_init" and .head.repo.full_name == $repo and (.head.ref | test("^agent/[A-Za-z0-9._-]+$"))' \
             "$RUNNER_TEMP/pr.json" >/dev/null || { echo "::error::#$PR is not an open agent PR."; exit 1; }
           jq -r '"branch=\(.head.ref)", "sha=\(.head.sha)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
+
+      - name: Collect what failed
+        id: problems
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          out="$RUNNER_TEMP/problems.txt"
+          jq -r '"Merge conflict with prod_init: \(.mergeable == false)"' "$RUNNER_TEMP/pr.json" > "$out"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" -q '.check_runs[]' |
+            jq -rs 'group_by(.name)[] | max_by(.id)
+              | select(.app.slug == "github-actions" and (.conclusion | IN("failure", "timed_out", "cancelled")))
+              | "\(.id) \(.name)"' |
+            while read -r id name; do
+              printf '\n===== failed check: %s (end of its log) =====\n' "$name" >> "$out"
+              # The job id of an Actions check is the check run id.
+              # curl, because gh refuses to print logs that contain color codes.
+              curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" |
+                sed 's/\x1b\[[0-9;]*m//g' | tail -n 200 | cut -c30-500 | tail -c 40000 >> "$out" || echo "(no log available)" >> "$out"
+            done
+          grep -E '^(Merge conflict|=====)' "$out"
+          # Below the size limit for one environment variable (128 KB), which the next job uses.
+          end="end-$(openssl rand -hex 16)"
+          { echo "text<<$end"; head -c 120000 "$out"; echo; echo "$end"; } >> "$GITHUB_OUTPUT"
+
+  fix:
+    needs: problems
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    environment: agent
+    permissions:
+      contents: read
+      issues: write # the agent-stuck label
+      pull-requests: write # the comment to the owner; Claude gets the app token
+    env:
+      # Repository variables, shared by agent-task, agent-review and agent-fix.
+      AGENT_MODEL: ${{ vars.AGENT_MODEL || 'claude-opus-5-6' }}
+      AGENT_EFFORT: ${{ vars.AGENT_EFFORT || 'high' }}
+      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" # programs Claude starts do not get the Claude token
+      PR: ${{ inputs.pr }}
+    steps:
+      # Limits which hosts this machine can reach, so that nothing the agent runs can send code or
+      # tokens elsewhere. The repository variable AGENT_EGRESS_POLICY=audit only records hosts.
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: ${{ vars.AGENT_EGRESS_POLICY || 'block' }}
+          disable-telemetry: ${{ vars.AGENT_EGRESS_POLICY != 'audit' }}
+          allowed-endpoints: >
+            api.anthropic.com:443
+            claude.ai:443
+            downloads.claude.ai:443
+            platform.claude.com:443
+            github.com:443
+            api.github.com:443
+            objects.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            files.pythonhosted.org:443
+            pypi.org:443
+            registry.npmjs.org:443
+            azure.archive.ubuntu.com:80
+            archive.ubuntu.com:80
+            security.ubuntu.com:80
+            packages.microsoft.com:443
 
       # Dependencies come from prod_init, not from the PR: this part still has root.
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -71,33 +137,22 @@ jobs:
           pip install -q -r requirements.backend.txt "pytest>=9.0.3" pytest-asyncio "ruff==0.15.12"
           npm ci --prefix frontend
 
-      # Root could read the app's private key from the runner's memory.
-      - name: Drop root access
+      # Root could read the app's private key from the runner's memory. Bubblewrap lets
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB also hide the memory of other processes.
+      - name: Drop root access and check the sandbox
+        env:
+          EGRESS: ${{ vars.AGENT_EGRESS_POLICY || 'block' }}
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo systemctl stop docker.socket docker.service
           sudo rm -f /etc/sudoers.d/runner
           if sudo -n true 2>/dev/null; then echo "::error::sudo still works"; exit 1; fi
-
-      # The agent's own token cannot read Actions logs.
-      - name: Collect what failed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ steps.pr.outputs.sha }}
-        run: |
-          out="$RUNNER_TEMP/problems.txt"
-          jq -r '"Merge conflict with prod_init: \(.mergeable == false)"' "$RUNNER_TEMP/pr.json" > "$out"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" -q '.check_runs[]' |
-            jq -rs 'group_by(.name)[] | max_by(.id)
-              | select(.app.slug == "github-actions" and (.conclusion | IN("failure", "timed_out", "cancelled")))
-              | "\(.id) \(.name)"' |
-            while read -r id name; do
-              printf '\n===== failed check: %s (end of its log) =====\n' "$name" >> "$out"
-              # The job id of an Actions check is the check run id.
-              # curl, because gh refuses to print logs that contain color codes.
-              curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" |
-                sed 's/\x1b\[[0-9;]*m//g' | tail -n 200 | cut -c30-500 >> "$out" || echo "(no log available)" >> "$out"
-            done
-          grep -E '^(Merge conflict|=====)' "$out"
+          bwrap --ro-bind / / --unshare-pid --proc /proc true
+          if [ "$EGRESS" = block ] && curl -s -m 10 -o /dev/null https://example.com; then
+            echo "::error::The network is not restricted"; exit 1
+          fi
 
       - name: Get a short-lived token for the agent
         id: app
@@ -114,8 +169,10 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BOT: ${{ steps.app.outputs.app-slug }}[bot]
-          BRANCH: ${{ steps.pr.outputs.branch }}
+          BRANCH: ${{ needs.problems.outputs.branch }}
+          PROBLEMS: ${{ needs.problems.outputs.text }}
         run: |
+          printf '%s\n' "$PROBLEMS" > "$RUNNER_TEMP/problems.txt"
           echo "name=$BOT" >> "$GITHUB_OUTPUT"
           echo "id=$(gh api "/users/$BOT" -q .id)" >> "$GITHUB_OUTPUT"
           git switch "$BRANCH"
@@ -171,7 +228,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ steps.claude.outputs.structured_output }}
-          SHA: ${{ steps.pr.outputs.sha }}
+          SHA: ${{ needs.problems.outputs.sha }}
         run: |
           {
             echo "@$GITHUB_REPOSITORY_OWNER this PR needs you."

@@ -123,7 +123,7 @@ jobs:
 
       - name: Upload Trivy results to GitHub Security tab (backend)
         if: always()
-        uses: github/codeql-action/upload-sarif@v3 # Renovate will SHA-pin on first run
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           sarif_file: trivy-backend.sarif
           category: trivy-backend
@@ -226,7 +226,7 @@ jobs:
 
       - name: Upload Trivy results to GitHub Security tab (ml-base)
         if: always()
-        uses: github/codeql-action/upload-sarif@v3 # Renovate will SHA-pin on first run
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           sarif_file: trivy-ml-base.sarif
           category: trivy-ml-base
@@ -320,7 +320,7 @@ jobs:
 
       - name: Upload Trivy results to GitHub Security tab (ml)
         if: always()
-        uses: github/codeql-action/upload-sarif@v3 # Renovate will SHA-pin on first run
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           sarif_file: trivy-ml.sarif
           category: trivy-ml
@@ -405,7 +405,7 @@ jobs:
 
       - name: Upload Trivy results to GitHub Security tab (frontend)
         if: always()
-        uses: github/codeql-action/upload-sarif@v3 # Renovate will SHA-pin on first run
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           sarif_file: trivy-frontend.sarif
           category: trivy-frontend
