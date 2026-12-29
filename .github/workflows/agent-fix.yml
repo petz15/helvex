@@ -35,6 +35,9 @@ jobs:
       issues: write # the agent-stuck label
       pull-requests: write # the comment to the owner; Claude gets the app token
     env:
+      # Repository variables, shared by agent-task, agent-review and agent-fix.
+      AGENT_MODEL: ${{ vars.AGENT_MODEL || 'claude-opus-5-6' }}
+      AGENT_EFFORT: ${{ vars.AGENT_EFFORT || 'high' }}
       PR: ${{ inputs.pr }}
     steps:
       - name: Check that this is an open agent PR
@@ -155,8 +158,8 @@ jobs:
               for users, what could go wrong, how to undo it, and exactly what you need from them. Otherwise one
               sentence on what you fixed.
           claude_args: >-
-            --model claude-opus-5-6
-            --effort high
+            --model ${{ env.AGENT_MODEL }}
+            --effort ${{ env.AGENT_EFFORT }}
             --permission-mode auto
             --max-turns 200
             --allowedTools "Read,Edit,Write,Bash(git:*),Bash(python -m pytest:*),Bash(python -m ruff:*),Bash(npm run:*),Bash(npx tsc:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr edit:*),Bash(gh pr diff:*),Bash(gh pr checks:*)"
