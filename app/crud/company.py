@@ -213,7 +213,13 @@ def _apply_filters(query, *, name_filter, uid_filter=None, canton, review_status
         query = query.filter(Company.tfidf_cluster.isnot(None))
     elif tfidf_cluster and HAS_JUNCTION_TABLES:
         terms = [t.strip() for t in tfidf_cluster.split(",") if t.strip()]
-        query = query.join(CompanyTfidfCluster).filter(CompanyTfidfCluster.cluster.in_(terms))
+        # EXISTS, not a join: a join yields one row per matching term, which breaks LIMIT and COUNT.
+        query = query.filter(
+            exists().where(
+                CompanyTfidfCluster.company_id == Company.id,
+                CompanyTfidfCluster.cluster.in_(terms),
+            ).correlate(Company)
+        )
     elif tfidf_cluster:
         terms = [t.strip() for t in tfidf_cluster.split(",") if t.strip()]
         def _cluster_match(t: str):
@@ -227,7 +233,12 @@ def _apply_filters(query, *, name_filter, uid_filter=None, canton, review_status
     if purpose_keywords:
         terms = [t.strip() for t in purpose_keywords.split(",") if t.strip()]
         if HAS_JUNCTION_TABLES:
-            query = query.join(CompanyPurposeKeyword).filter(CompanyPurposeKeyword.keyword.in_(terms))
+            query = query.filter(
+                exists().where(
+                    CompanyPurposeKeyword.company_id == Company.id,
+                    CompanyPurposeKeyword.keyword.in_(terms),
+                ).correlate(Company)
+            )
         else:
             query = query.filter(or_(
                 Company.purpose_keywords_arr.overlap(terms),   # uses GIN index

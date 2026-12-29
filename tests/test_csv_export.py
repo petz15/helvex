@@ -6,17 +6,22 @@ previous export, then crashed on a missing import, and the POST path silently dr
 
 from __future__ import annotations
 
+import csv
 import inspect
 import json
 from unittest.mock import patch
 
+import pytest
 from fastapi.routing import APIRoute
 
 from app.api.routes.jobs import CSVExportBody
 from app.crud.company import _apply_filters
 from app.main import app
+from app.models.company import Company
+from app.models.company_purpose_keyword import CompanyPurposeKeyword
+from app.models.company_tfidf_cluster import CompanyTfidfCluster
 from app.models.job_run import JobRun
-from app.services.platform.csv_export import export_filter_kwargs
+from app.services.platform.csv_export import export_filter_kwargs, run_csv_export
 
 _LIST_ONLY = {"page", "page_size", "db", "current_user"}  # list-route params that are not filters
 
@@ -78,3 +83,36 @@ def test_post_export_enqueues_job_with_all_filters(client, db):
     for key, value in body.items():
         assert params[key] == value
     assert "row_limit" in params  # None for the superadmin test user (uncapped)
+
+
+@pytest.mark.parametrize("filters", [
+    {"tfidf_cluster": "it, software"},
+    {"purpose_keywords": "cloud, erp"},
+    {"tfidf_cluster": "it, software", "purpose_keywords": "cloud, erp"},
+], ids=str)
+def test_export_with_several_terms_contains_every_company_once(db, filters):
+    """Companies matching two terms used to shorten a page, which ended the export early."""
+    names = [f"Firma {i:02d}" for i in range(12)]
+    for i, name in enumerate(names):
+        company = Company(name=name, uid=f"CHE-{i:09d}", status="aktiv")
+        db.add(company)
+        db.flush()
+        both = i % 3 == 0  # every third company matches both terms
+        db.add_all(CompanyTfidfCluster(company_id=company.id, cluster=c) for c in (["it", "software"] if both else ["it"]))
+        db.add_all(CompanyPurposeKeyword(company_id=company.id, keyword=k) for k in (["cloud", "erp"] if both else ["erp"]))
+    db.add(Company(name="Other AG", uid="CHE-999999999", status="aktiv"))
+    db.commit()
+
+    exported: list[str] = []
+
+    def _fake_upload(path, _key):
+        with open(path, encoding="utf-8", newline="") as fh:
+            exported.extend(row["name"] for row in csv.DictReader(fh))
+
+    with patch("app.services.platform.csv_export._BATCH", 5), \
+         patch("app.services.platform.csv_export.delete_object"), \
+         patch("app.services.platform.csv_export.upload_file", _fake_upload):
+        stats = run_csv_export(db, params={**filters, "sort": "name"}, user_id=1, org_id=None)
+
+    assert exported == names
+    assert stats["row_count"] == stats["total_matching"] == len(names)
