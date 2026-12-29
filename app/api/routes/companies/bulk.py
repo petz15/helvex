@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app import crud
+from app.api.routes.companies._shared import _require_org_for_workflow
 from app.auth import get_current_user
 from app.database import get_db
 from app.models.user import User
@@ -27,8 +28,11 @@ def bulk_update_companies(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _require_org_for_workflow(current_user)
     try:
-        updated = crud.bulk_update_status(db, body.company_ids, body.field, body.value)
+        updated = crud.bulk_update_status(
+            db, body.company_ids, body.field, body.value, org_id=current_user.org_id
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     log_activity(
@@ -52,9 +56,10 @@ def bulk_tag_companies(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _require_org_for_workflow(current_user)
     if body.action not in ("add", "remove"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="action must be 'add' or 'remove'")
-    updated = crud.bulk_update_tags(db, body.company_ids, body.tag, body.action)
+    updated = crud.bulk_update_tags(db, body.company_ids, body.tag, body.action, org_id=current_user.org_id)
     log_activity(
         db, action="company_bulk_tagged",
         user_id=current_user.id, org_id=current_user.org_id,

@@ -11,6 +11,7 @@ from sqlalchemy import case, exists, func, nullslast, or_, text as _text
 from sqlalchemy.orm import Session
 
 from app.models.company import Company
+from app.models.org_company_state import OrgCompanyState
 from app.schemas.company import CompanyCreate, CompanyUpdate
 
 logger = logging.getLogger(__name__)
@@ -670,21 +671,50 @@ def update_company(db: Session, db_company: Company, company_in: CompanyUpdate) 
     return db_company
 
 
+def _bulk_workflow_rows(db: Session, company_ids: list[int], org_id: int | None):
+    """Yield (company, row to edit) for existing companies and commit after each batch.
+
+    The row is the org's own OrgCompanyState. Only without an org is it the shared company,
+    as in PATCH /companies/{id}.
+    """
+    batch_size = 500
+    for i in range(0, len(company_ids), batch_size):
+        companies = db.query(Company).filter(Company.id.in_(company_ids[i : i + batch_size])).all()
+        states: dict[int, OrgCompanyState] = {}
+        if org_id:
+            states = {
+                s.company_id: s
+                for s in db.query(OrgCompanyState).filter(
+                    OrgCompanyState.org_id == org_id,
+                    OrgCompanyState.company_id.in_([c.id for c in companies]),
+                )
+            }
+        for company in companies:
+            if not org_id:
+                yield company, company
+                continue
+            state = states.get(company.id)
+            if state is None:
+                state = OrgCompanyState(org_id=org_id, company_id=company.id)
+                db.add(state)
+            yield company, state
+        db.commit()
+
+
 def bulk_update_status(
     db: Session,
     company_ids: list[int],
     field: str,
     value: str | None,
+    org_id: int | None,
 ) -> int:
     """Update a single status field on multiple companies at once. Returns updated count."""
     if field not in ("review_status", "contact_status"):
         raise ValueError(f"bulk_update_status: unsupported field '{field}'")
-    count = (
-        db.query(Company)
-        .filter(Company.id.in_(company_ids))
-        .update({field: value}, synchronize_session=False)
-    )
-    db.commit()
+    count = 0
+    for _, row in _bulk_workflow_rows(db, company_ids, org_id):
+        setattr(row, field, value)
+        count += 1
     return count
 
 
@@ -698,30 +728,27 @@ def bulk_update_tags(
     company_ids: list[int],
     tag: str,
     action: str,  # "add" | "remove"
+    org_id: int | None,
 ) -> int:
     """Add or remove a tag from multiple companies. Returns updated count."""
     tag = tag.strip()
-    if not tag or not company_ids:
+    if not tag:
         return 0
 
-    batch_size = 500
     updated = 0
-    for i in range(0, len(company_ids), batch_size):
-        batch = company_ids[i : i + batch_size]
-        rows = db.query(Company).filter(Company.id.in_(batch)).all()
-        for company in rows:
-            current_tags = [t.strip() for t in (company.tags or "").split(",") if t.strip()]
-            if action == "add" and tag not in current_tags:
-                current_tags.append(tag)
-                company.tags = ", ".join(current_tags)
-                updated += 1
-            elif action == "remove" and tag in current_tags:
-                current_tags.remove(tag)
-                company.tags = ", ".join(current_tags) or None
-                updated += 1
-        if rows:
-            db.commit()
-
+    for company, row in _bulk_workflow_rows(db, company_ids, org_id):
+        # Start from what the org sees: its own tags, or the shared ones if it has none.
+        shown = company.tags if row.tags is None else row.tags
+        tags = [t.strip() for t in (shown or "").split(",") if t.strip()]
+        if action == "add" and tag not in tags:
+            tags.append(tag)
+        elif action == "remove" and tag in tags:
+            tags.remove(tag)
+        else:
+            continue
+        # An org's empty value must hide the shared tags; None would show them again.
+        row.tags = ", ".join(tags) or ("" if org_id and company.tags else None)
+        updated += 1
     return updated
 
 

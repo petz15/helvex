@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models.company import Company
@@ -11,6 +12,7 @@ from app.models.company_score import CompanyScore
 from app.models.company_search_result import CompanySearchResult
 from app.models.org_company_state import OrgCompanyState
 from app.models.organization import Organization
+from app.models.user import User
 from app.schemas.company import CompanyRead
 from app.services.billing.tiers import get_web_results_privacy_months, normalize_tier, TIER_RANK
 
@@ -20,6 +22,15 @@ _ORG_FIELDS = frozenset({
     "contact_name", "contact_email", "contact_phone",
     "tags",
 })
+
+def _require_org_for_workflow(user: User) -> None:
+    """Without an org, _ORG_FIELDS are saved on the shared company, which every org sees."""
+    if not user.org_id and not user.is_superadmin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Join or create an organisation to edit status, contact data or tags",
+        )
+
 
 # NOGA hierarchy cache: {org_id: hierarchy}. Cache is cleared on company changes.
 _noga_hierarchy_cache: dict[int | None, list] = {}

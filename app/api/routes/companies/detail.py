@@ -34,6 +34,7 @@ from app.services.billing.tiers import has_feature
 
 from app.api.routes.companies._shared import (
     _ORG_FIELDS,
+    _require_org_for_workflow,
     _apply_web_results_gate,
     _bulk_scores,
     _clear_noga_cache,
@@ -246,6 +247,9 @@ def update_company(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only administrators can edit company master-data fields",
         )
+
+    if workflow:
+        _require_org_for_workflow(current_user)
 
     old_values = {f: getattr(db_company, f) for f in ("website_url", *_ORG_FIELDS)}
 
