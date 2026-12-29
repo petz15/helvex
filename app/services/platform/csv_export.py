@@ -44,7 +44,16 @@ _HEADERS = [
 _BATCH = 1000  # rows per DB page (avoids loading entire table in memory, reduced for large exports)
 
 
-def _row(c: Any) -> list:
+def _row(c: Company, state: OrgCompanyState | None = None) -> list:
+    """Build one CSV row, with the org's own workflow values where it has any.
+
+    Never set these on `c`: progress updates commit the session, which would save one
+    org's private data in the `companies` table that all orgs share.
+    """
+    def _org(field: str) -> str:
+        value = getattr(state, field, None)
+        return (getattr(c, field) if value is None else value) or ""
+
     return [
         c.uid, c.name, c.legal_form or "", c.status or "",
         c.municipality or "", c.canton or "",
@@ -53,9 +62,9 @@ def _row(c: Any) -> list:
         c.flex_score if c.flex_score is not None else "",
         c.ai_score if c.ai_score is not None else "",
         getattr(c, "combined_score", None) or "",
-        c.review_status or "", c.contact_status or "",
-        c.contact_name or "", c.contact_email or "", c.contact_phone or "",
-        c.tags or "", c.ai_category or "", c.tfidf_cluster or "",
+        _org("review_status"), _org("contact_status"),
+        _org("contact_name"), _org("contact_email"), _org("contact_phone"),
+        _org("tags"), c.ai_category or "", c.tfidf_cluster or "",
         c.purpose_keywords or "",
         c.noga_code or "", c.noga_label or "", c.noga_level or "",
         c.noga_confidence if c.noga_confidence is not None else "",
@@ -73,18 +82,6 @@ def _bulk_org_states(db: Session, company_ids: list[int], org_id: int) -> dict[i
         .all()
     )
     return {r.company_id: r for r in rows}
-
-
-def _overlay_org(company: Company, state: OrgCompanyState | None) -> Any:
-    """Apply org workflow overlay in-place (returns same company object mutated)."""
-    if state is None:
-        return company
-    for field in ("review_status", "contact_status", "contact_name",
-                  "contact_email", "contact_phone", "tags"):
-        val = getattr(state, field, None)
-        if val is not None:
-            setattr(company, field, val)
-    return company
 
 
 # Job params use the list route's query names; `_apply_filters` uses its own for three of them.
@@ -157,15 +154,12 @@ def run_csv_export(
             if not companies:
                 break
 
-            if org_id:
-                ids = [c.id for c in companies]
-                org_states = _bulk_org_states(db, ids, org_id)
-                companies = [_overlay_org(c, org_states.get(c.id)) for c in companies]
+            org_states = _bulk_org_states(db, [c.id for c in companies], org_id) if org_id else {}
 
             for c in companies:
                 if row_limit is not None and written >= row_limit:
                     break
-                writer.writerow(_row(c))
+                writer.writerow(_row(c, org_states.get(c.id)))
                 written += 1
 
             fh.flush()

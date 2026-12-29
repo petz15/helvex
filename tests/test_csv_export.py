@@ -14,6 +14,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.routing import APIRoute
 
+from app import crud
 from app.api.routes.jobs import CSVExportBody
 from app.crud.company import _apply_filters
 from app.main import app
@@ -21,6 +22,10 @@ from app.models.company import Company
 from app.models.company_purpose_keyword import CompanyPurposeKeyword
 from app.models.company_tfidf_cluster import CompanyTfidfCluster
 from app.models.job_run import JobRun
+from app.models.org_company_state import OrgCompanyState
+from app.models.organization import Organization
+from app.services.jobs.job_handlers import JobContext
+from app.services.jobs.job_handlers.export import handle_csv_export
 from app.services.platform.csv_export import export_filter_kwargs, run_csv_export
 
 _LIST_ONLY = {"page", "page_size", "db", "current_user"}  # list-route params that are not filters
@@ -116,3 +121,48 @@ def test_export_with_several_terms_contains_every_company_once(db, filters):
 
     assert exported == names
     assert stats["row_count"] == stats["total_matching"] == len(names)
+
+
+def test_export_never_saves_org_data_in_the_shared_company(db):
+    """The export used to copy the org's private values into `companies`, where other orgs saw them."""
+    private = {
+        "review_status": "good",
+        "contact_status": "contacted",
+        "contact_name": "Private Person",
+        "contact_email": "private@example.com",
+        "contact_phone": "+41 00 000 00 00",
+        "tags": "secret",
+    }
+    org = Organization(name="Org A", slug="org-a")
+    with_state = Company(name="A AG", uid="CHE-1", status="aktiv", tags="shared")
+    without_state = Company(name="B AG", uid="CHE-2", status="aktiv", tags="shared")
+    db.add_all([org, with_state, without_state])
+    db.flush()
+    db.add(OrgCompanyState(org_id=org.id, company_id=with_state.id, **private))
+    job = JobRun(job_type="csv_export", label="Export", status="running", org_id=org.id)
+    db.add(job)
+    db.commit()
+
+    exported: list[dict] = []
+
+    def _fake_upload(path, _key):
+        with open(path, encoding="utf-8", newline="") as fh:
+            exported.extend(csv.DictReader(fh))
+
+    ctx = JobContext(
+        db=db, job=job, params={"sort": "name"}, resume_from=0, app=None,
+        _assert_not_cancelled=lambda: None, _enqueue_job=None,
+    )
+    with patch("app.services.platform.s3_client.is_configured", return_value=True), \
+         patch("app.services.platform.csv_export.delete_object"), \
+         patch("app.services.platform.csv_export.upload_file", _fake_upload):
+        stats, message = handle_csv_export(ctx)
+    crud.mark_completed(db, job, message=message, stats=stats)
+
+    # The org still gets its own values in the file, and the shared value where it has none.
+    assert {k: exported[0][k] for k in private} == private
+    assert exported[1]["tags"] == "shared"
+    # The shared record is unchanged, also after the job's commits.
+    db.expire_all()
+    shared = db.get(Company, with_state.id)
+    assert {k: getattr(shared, k) for k in private} == {**dict.fromkeys(private), "tags": "shared"}
