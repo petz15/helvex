@@ -22,7 +22,7 @@ flowchart TB
     end
     subgraph db1["db1 · cx43 · taint helvex.io/role=database"]
       pg[("Postgres 16 (CNPG)<br/>instances: 1")]
-      jobsdb["CronJobs: restore-point sync,<br/>weekly pg_dump"]
+      jobsdb["CronJob: weekly pg_dump"]
     end
     subgraph ml1["ml1 · cax21 ARM · taint workload=ml"]
       ml["ml-worker"]
@@ -59,12 +59,14 @@ The pod → job-type mapping is generated from the Helm chart on every run, beca
 | Trigger (commit message tag) | Effect |
 |---|---|
 | `[deploy-dev]` | Build and deploy to `helvex-dev` |
-| `[deploy-prod]` | All images, full `helmfile apply` (infra + app), CRD bootstrap. The only path that writes the `pg-backup-meta` ConfigMap |
+| `[deploy-prod]` | All images, full `helmfile apply` (infra + app), CRD bootstrap |
 | `[deploy-app]` | All images, `helmfile apply --selector name=helvex` |
-| `[deploy-all]` | Also used for full deploys. It does **not** update `pg-backup-meta` (see the backup lineage notes in ARCHITECTURE.md §14) |
+| `[deploy-all]` | All app images, `helmfile apply --selector name=helvex` |
 | `[deploy-backend]` / `[deploy-frontend]` / `[deploy-ml]` / `[deploy-http]` | Build one image, `kubectl set image` on its deployment |
 
 Prod tags only act on pushes to `main` or `prod_init`; `[deploy-dev]` acts on any branch except `agent/**`, `claude/**`, `copilot/**`, `renovate/**`. Bot and agent branches can therefore never deploy.
+
+The scheduled workflow `backup-check.yml` checks the backups every day from outside the cluster (RUNBOOK §3).
 
 Env vars reach pods only through **both** a GitHub secret and a `--from-literal` line in `deploy-prod.yml`/`deploy-dev.yml`.
 Migrations run in the app lifespan under a DB lock, so every pod can start safely.

@@ -15,6 +15,13 @@ spec:
     {{- end }}
   {{- end }}
   instances: {{ .Values.postgres.instances }}
+  {{- if .Values.postgres.backupEnabled }}
+  env:
+    # A base backup uploads ~1,900 pieces, and one that fails for good discards the whole backup.
+    # The default of 5 attempts is too few for the storage's bad minutes.
+    - name: AWS_MAX_ATTEMPTS
+      value: "10"
+  {{- end }}
 
   storage:
     size: {{ .Values.postgres.storageSize }}

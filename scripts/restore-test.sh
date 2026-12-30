@@ -15,7 +15,7 @@ S3=(--cloud-provider aws-s3 --endpoint-url https://nbg1.your-objectstorage.com)
 
 MIN_FREE_GB=200         # the database is over 100 GB, plus room for the server itself
 MAX_HOURS=12            # stop a run that hangs
-MAX_BACKUP_AGE_HOURS=48 # backups are daily
+MAX_BACKUP_AGE_HOURS=104 # backups run Tuesday and Saturday
 MAX_DATA_AGE_HOURS=24
 MIN_COMPANIES=600000    # production has about 700,000
 

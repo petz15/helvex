@@ -52,7 +52,7 @@ jobs:
                 "  — SSH and passwordless sudo now hard-reject any IP outside this list at the PAM layer; wrong value = lockout",
                 "",
                 "### Backups",
-                "- [ ] Spot-check that the latest S3 restore-point file is recent (`s3://helvex-backups/pg-prod/restore-point.json`)",
+                "- [ ] Check that the last monthly restore test passed (RUNBOOK 3c)",
                 "",
                 "---",
                 "_Opened automatically by `.github/workflows/infra-maintenance-reminder.yml`. Close when done._",

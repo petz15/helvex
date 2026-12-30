@@ -127,7 +127,7 @@ resource "hcloud_firewall" "this" {
     destination_ips = ["0.0.0.0/0", "::/0"]
   }
 
-  # Hetzner Storage Box SFTP (weekly export / restore-point-sync jobs) — default port 23.
+  # Hetzner Storage Box SFTP (weekly export job) — default port 23.
   rule {
     direction       = "out"
     protocol        = "tcp"

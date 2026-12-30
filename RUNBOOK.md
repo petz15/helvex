@@ -61,56 +61,30 @@ cd infra/terraform/envs/prod
 terraform apply
 ```
 
-**2. Bootstrap the K8s cluster and operators**
-```bash
-# Trigger [deploy-prod] — this installs cert-manager, CloudNativePG, ARC, then the app
-git commit --allow-empty -m "rebuild [deploy-prod]"
-git push
-```
+**2. Give the new database its own backup folder**
 
-**3. Before deploying, confirm S3 credentials are in the secret**
-```bash
-kubectl get secret helvex-env -n helvex-prod -o jsonpath='{.data}' | \
-  python3 -c "import sys,json,base64; d=json.load(sys.stdin); [print(k) for k in d]"
-# S3_ACCESS_KEY and S3_SECRET_KEY must appear in the output
-# For payments, WORLDLINE_API_BASE_URL (and WORLDLINE_CUSTOMER_ID / WORLDLINE_TERMINAL_ID) should also appear.
-```
+In `infra/environments/prod.yaml`, set the folder to restore from and a **new** name for the new database's own backups. A database can't write into the folder it is restored from.
 
-If they're missing, add them to the GitHub Actions secrets (`S3_ACCESS_KEY`, `S3_SECRET_KEY`) and re-run the deploy workflow to recreate the secret.
-
-**4. Ensure restore source is set correctly**
-
-The deploy workflow automatically resolves the restore source in priority order:
-1. Manual `workflow_dispatch` input (`restore_source`) — overrides everything
-2. Repo variable `POSTGRES_RESTORE_SOURCE`
-3. S3 pointer file `s3://helvex-backups/pg-prod/restore-point.json` (persisted by cronjob)
-4. Repo file `restore-point.json`
-5. Existing ConfigMap
-6. Default: `helvex-pg`
-
-The restore source must match the **CNPG/Barman `serverName`** used when the backups were written. In this repo that is often timestamped (e.g., `helvex-pg-20260331T150000Z`).
-
-**5. Set `restoreFromBackup: true` in `infra/environments/prod.yaml`**
 ```yaml
 postgres:
-  restoreFromBackup: true   # ← add this line
+  backupServerName: "helvex-pg-20270115T090000Z"   # new: helvex-pg-<current UTC time>
+  restoreSourceServerName: "helvex-pg"             # the folder with the backups you want
 ```
 
-**6. Deploy the app**
+`restoreFromBackup` stays `true`. If the names are equal and no database exists, the deploy stops before it creates one.
+
+**3. Confirm the S3 credentials exist** as GitHub Actions secrets (`S3_ACCESS_KEY`, `S3_SECRET_KEY`). The deploy copies them into the cluster.
+
+**4. Deploy**
 ```bash
 git add infra/environments/prod.yaml
 git commit -m "restore db from backup [deploy-prod]"
 git push
 ```
 
-CloudNativePG will:
-- Use the resolved restore source server name
-- Find the latest base backup under that server name in S3
-- Restore it into a fresh PVC
-- Replay all WAL segments up to the latest available
-- Promote to primary
+CloudNativePG restores the newest finished backup from that folder into a new disk, replays all later WAL and starts the database.
 
-**7. Watch recovery progress**
+**5. Watch recovery progress**
 ```bash
 kubectl get cluster helvex-pg -n helvex-prod -w
 # Status moves: Restoring → Running
@@ -119,20 +93,13 @@ kubectl logs -n helvex-prod helvex-pg-1 -f
 # Look for "database system is ready to accept connections"
 ```
 
-**8. Flip `restoreFromBackup` back to `false` immediately**
+**6. Close the restore**, once the data is checked and the new folder holds a finished backup:
 
-Leaving it as `true` means the next `helmfile apply` will try to re-recover and conflict with the running cluster.
+1. In `prod.yaml`, set `restoreSourceServerName` to the new `backupServerName`. Otherwise the next rebuild would restore the old data.
+2. Set `LINEAGE` in `scripts/restore-test.sh` to the new name and install the script again (3c).
+3. Run the restore test (3c). When it passes, delete the old folder from the bucket by hand. Nothing else deletes it.
 
-```yaml
-postgres:
-  restoreFromBackup: false   # ← revert
-```
-
-```bash
-git add infra/environments/prod.yaml
-git commit -m "restore complete — reset restoreFromBackup [deploy-prod]"
-git push
-```
+> **Never set `restoreFromBackup: false` on the live database.** It is ignored once a database exists, except that CNPG then manages the `helvex` user's password from a different secret.
 
 ---
 
@@ -144,7 +111,7 @@ WAL segments are archived continuously (within seconds of each transaction), so 
 
 ### Steps
 
-Follow all steps from [Section 1](#1-database-restore-from-s3-backup-full-rebuild), but in **step 4** also add a `recoveryTarget` to the cluster template.
+Follow all steps from [Section 1](#1-database-restore-from-s3-backup-full-rebuild), but in **step 2** also add a `recoveryTarget` to the cluster template.
 
 **Edit `infra/charts/helvex/templates/postgres-cluster.yaml`** — change the `recovery` bootstrap block:
 
@@ -177,7 +144,7 @@ recoveryTarget:
   targetImmediate: false
 ```
 
-**After recovery is confirmed**, revert the `recoveryTarget` block and the `restoreFromBackup` flag, then redeploy.
+**After recovery is confirmed**, revert the `recoveryTarget` block, then redeploy.
 
 ### Finding the right timestamp
 
@@ -201,7 +168,14 @@ SELECT pg_current_wal_lsn(), now();
 
 ## 3. Database: Verify Backups Are Actually Running
 
-Backups silently do nothing if S3 credentials are wrong. Check regularly.
+The workflow **Backup check** looks at the backups every day and fails when something is wrong. GitHub emails the person who last changed its cron line, if failed workflows are switched on under GitHub → Settings → Notifications → Actions. The limits are at the top of [backup_check.py](.github/scripts/backup_check.py).
+
+| Alert | What to do |
+|---|---|
+| The latest full backup failed | Nothing if the next one works. Twice in a row: read the logs with the commands below |
+| Newest full backup or saved change (WAL) too old | Act the same day: if WAL can't be saved, it fills the database disk |
+| Bucket above the limit | Look for folders of earlier databases, which nothing deletes automatically |
+| Weekly dump too old, or Storage Box not reachable | See 3b |
 
 > **`kubectl get backup` without reading the PHASE column is how four months of failures went
 > unnoticed.** Between 2026-04-25 and 2026-10-04 only 12 of ~40 base backups completed; the rest
@@ -216,9 +190,8 @@ Backups silently do nothing if S3 credentials are wrong. Check regularly.
 > # 2. Is WAL archiving healthy right now? (independent of base backups)
 > kubectl exec -n helvex-prod helvex-pg-1 -- psql -U postgres -c "select * from pg_stat_archiver;"
 > ```
-> A daily `ScheduledBackup` will not start a new attempt while one is still active, so a backup that
-> hangs for days suppresses every run behind it — the symptom is backups appearing every ~6 days
-> instead of daily. Until the backup-age alert on the roadmap exists, nothing reports any of this.
+> CNPG deletes *completed* `Backup` objects when they expire but keeps *failed* ones forever, so older
+> entries show almost only failures. Judge the failure rate inside the last 14 days.
 
 ```bash
 # List completed backups
@@ -302,7 +275,7 @@ kubectl logs -n helvex-prod job/pg-weekly-export-manual -f
 
 [scripts/restore-test.sh](scripts/restore-test.sh) proves that the S3 backups can really be restored. It downloads the newest finished backup, replays all later changes, checks the result and deletes the copy. It only reads from the backup storage and does not use the cluster. Run it on the home server, **never on GitHub**: the copy holds customer data and the repo's logs are public.
 
-It fails when the newest backup is older than 48 h, the newest change is older than 24 h, `companies` has fewer than 600,000 rows, `users` or `organizations` is empty, any table cannot be read, or the network fails during the restore. It does not check indexes or the weekly Storage Box dump (3b).
+It fails when the newest backup is older than 104 h (backups run Tuesday and Saturday), the newest change is older than 24 h, `companies` has fewer than 600,000 rows, `users` or `organizations` is empty, any table cannot be read, or the network fails during the restore. It does not check indexes or the weekly Storage Box dump (3b).
 
 **Set up once** (needs 200 GB free disk space; use podman, because Docker changes firewall rules that K3s pods need):
 

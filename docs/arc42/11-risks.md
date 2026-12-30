@@ -7,7 +7,7 @@ Code-level findings (upward imports, cycles, broken routes, pod drift, hotspots)
 | # | Risk / debt | Impact | Mitigation / next step |
 |---|---|---|---|
 | R1 | **No HA for control plane or DB** (single K3s server, CNPG `instances: 1`) | Node replacement means downtime. DB loss means a restore from S3 | 2nd/3rd K3s server; CNPG `instances: 2` for switchover |
-| R2 | **Backup lineage fragility**: `[deploy-all]` repoints the cluster without updating `pg-backup-meta`. The prune CronJob is disabled | Wrong restore source or deleted live backups | Keep prune disabled until rewritten. Use `[deploy-prod]` for DB changes |
+| R2 | **Full backups can fail**: about 1 in 4 did in December 2026, because the storage dropped connections | Restoring takes longer, since more WAL is replayed | More upload retries. The daily `backup-check.yml` workflow alerts by email. Folder names are fixed in `prod.yaml` and checked on every deploy |
 | R3 | **Allow-list drift**: job types vs pod whitelists, and NetworkPolicy labels | Jobs sit `queued` forever with no error | Guarded by `tests/test_job_whitelists.py`. NetworkPolicy labels are still unchecked |
 | R4 | **Scoring rework half-migrated**: legacy `companies.*_score` columns dual-written. Map and CSV export filter on them | Org-specific scoring isn't fully respected | Phases 5–6 of `docs/code-review/scoring-multitenancy-rework.md` |
 | R5 | **`saved_view_alerts` is never scheduled.** Docs say nightly cron, but only an admin route enqueues it | Users who enable alerts get no emails | Add it to the nightly scheduler in `app/main.py` |

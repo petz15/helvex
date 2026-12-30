@@ -42,12 +42,6 @@ Go to **github.com/petz15/helvex → Settings → Secrets and variables → Acti
 | `ARC_APP_INSTALLATION_ID` | Installation ID (from App → Install → URL contains the ID) |
 | `ARC_APP_PRIVATE_KEY` | Contents of the `.pem` file (paste the full multiline value) |
 
-GitHub repository variable (optional, used as fallback in restore selection):
-
-| Variable | Value |
-|---|---|
-| `POSTGRES_RESTORE_SOURCE` | Backup source `serverName` in S3 (often timestamped), e.g. `helvex-pg-20260331T150000Z` |
-
 > **`DB_URL` hostname:** Always use `helvex-db` (the Helm-managed ExternalName service), never `helvex-pg-rw` directly. The chart routes `helvex-db` → `helvex-pg-rw` when the connection pooler is disabled, and → `helvex-pg-pooler` when it is enabled. This means enabling/disabling the pooler is a Helm values change only — no secret rotation needed.
 
 ### GitHub App for ARC
@@ -223,17 +217,7 @@ Watch the workflow run at **github.com/petz15/helvex → Actions**.
 The `deploy` job will run on the `helvex-prod` ARC runner (the pod you started in step 5). It will:
 
 1. Create the `helvex-env` K8s secret (with S3 credentials, DB password, etc.)
-2. **Resolve backup names + restore source**:
-  - `backupServerName`: generates a unique timestamped name (e.g. `helvex-pg-20260331T150000Z`) and stores it in the `pg-backup-meta` ConfigMap. This isolates the new cluster's backup lineage. Subsequent deploys reuse the same name.
-  - `restoreSourceServerName` (CNPG reads backups FROM this server): selected in this order:
-    1. Manual workflow input `restore_source` (when using `workflow_dispatch`)
-    2. S3 restore-point file `s3://helvex-backups/pg-prod/restore-point.json`
-    3. Repo file `restore-point.json` (tracked in git)
-    4. Repo variable `POSTGRES_RESTORE_SOURCE`
-    5. Existing ConfigMap `pg-backup-meta.data.restoreSource`
-    6. Default: `helvex-pg`
-  - The selected value should match the **CNPG/Barman `serverName`** used when the backups were written. In this repo that is often timestamped (e.g., `helvex-pg-20260331T150000Z`).
-  - Workflow writes/updates `restore-point.json` after selection for next deploy.
+2. **Check the backup folder**: with no database yet, it restores from `restoreSourceServerName` and writes new backups to `backupServerName`, both from `infra/environments/prod.yaml`. Give `backupServerName` a new name first, or the deploy stops ([RUNBOOK §1](../RUNBOOK.md#1-database-restore-from-s3-backup-full-rebuild)).
 3. Deploy the helvex chart via helmfile (PostgreSQL, Redis, app, workers)
 4. Wait for PostgreSQL to become healthy (up to 10 minutes — restore from S3 backup)
 5. Wait for app rollout
@@ -241,17 +225,12 @@ The `deploy` job will run on the `helvex-prod` ARC runner (the pod you started i
 Optional manual run from GitHub Actions UI:
 - Open **Actions → Deploy Prod → Run workflow**
 - Set `deploy_mode` (`prod`, `app`, `frontend`, `backend`)
-- Leave `restore_source` empty to use restore-point file, or set it explicitly for one-off recovery
 
 > **Database restore:** `prod.yaml` has `restoreFromBackup: true`, so the PostgreSQL
-> cluster bootstraps by restoring from the auto-detected S3 backup. This only applies
+> cluster bootstraps by restoring from the S3 backup. This only applies
 > on first cluster creation — subsequent deploys ignore the bootstrap section because
 > the cluster already exists. If this is a first-time deploy with no S3 backup, set
 > `restoreFromBackup: false` in `prod.yaml` before pushing.
->
-> **Backup pruning:** A weekly CronJob (`helvex-pg-backup-prune`) deletes orphaned backup
-> directories older than 14 days, keeping only the active backup path. This prevents S3
-> storage from growing unbounded across rebuilds.
 
 ### Step 8 — Verify
 
