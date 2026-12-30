@@ -127,10 +127,9 @@ jobs:
         continue-on-error: ${{ matrix.version == 'before' }}
         run: |
           npm run build --prefix frontend
-          cd frontend
-          cp -r .next/static .next/standalone/.next/
-          cp -r public .next/standalone/
-          HOSTNAME=0.0.0.0 PORT=3000 nohup node .next/standalone/server.js > "$RUNNER_TEMP/web.log" 2>&1 &
+          cp -r frontend/.next/static frontend/.next/standalone/.next/
+          cp -r frontend/public frontend/.next/standalone/
+          HOSTNAME=0.0.0.0 PORT=3000 nohup node frontend/.next/standalone/server.js > "$RUNNER_TEMP/web.log" 2>&1 &
           nohup python -m uvicorn app.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
           # 401 means that the API is ready and asks for a login.
           for _ in $(seq 60); do
