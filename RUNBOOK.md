@@ -298,6 +298,49 @@ kubectl logs -n helvex-prod job/pg-weekly-export-manual -f
 
 ---
 
+## 3c. Database: Restore Test (private server)
+
+[scripts/restore-test.sh](scripts/restore-test.sh) proves that the S3 backups can really be restored. It downloads the newest finished backup, replays all later changes, checks the result and deletes the copy. It only reads from the backup storage and does not use the cluster. Run it on the home server, **never on GitHub**: the copy holds customer data and the repo's logs are public.
+
+It fails when the newest backup is older than 48 h, the newest change is older than 24 h, `companies` has fewer than 600,000 rows, `users` or `organizations` is empty, any table cannot be read, or the network fails during the restore. It does not check indexes or the weekly Storage Box dump (3b).
+
+**Set up once** (needs 200 GB free disk space; use podman, because Docker changes firewall rules that K3s pods need):
+
+```bash
+ssh ubuntu@ubuntuserverhome
+df -h                                  # choose a disk for WORK_DIR
+sudo apt install -y podman
+sudo curl -fsSL https://raw.githubusercontent.com/petz15/helvex/prod_init/scripts/restore-test.sh -o /usr/local/sbin/helvex-restore-test
+sudo chmod 755 /usr/local/sbin/helvex-restore-test
+sudo install -m 600 /dev/null /etc/helvex-restore-test.env
+sudo nano /etc/helvex-restore-test.env
+```
+
+```bash
+# /etc/helvex-restore-test.env
+S3_ACCESS_KEY=...     # an own key for this test, so that it can be revoked alone
+S3_SECRET_KEY=...
+WORK_DIR=/var/tmp     # an existing folder on the chosen disk
+PING_URL=             # optional: a check at e.g. healthchecks.io, which emails you when a test fails or never ran
+```
+
+**Run it** (the last line must say `OK: the backup can be restored`):
+
+```bash
+sudo systemd-run --collect --unit helvex-restore-test /usr/local/sbin/helvex-restore-test   # keeps running after you log out
+sudo journalctl -fu helvex-restore-test
+```
+
+**Every month**, once the first run worked:
+
+```bash
+echo '0 8 5 * * root systemd-run --collect --unit helvex-restore-test /usr/local/sbin/helvex-restore-test' | sudo tee /etc/cron.d/helvex-restore-test
+```
+
+If the Postgres image, the bucket or `backupServerName` changes in `infra/environments/prod.yaml`, change it at the top of the script too and install it again.
+
+---
+
 ## 4. Jobs: Stuck in `running` State
 
 A job showing `status=running` with no progress means the worker pod crashed mid-job without a graceful shutdown. The job never cleaned up its own state.

@@ -2232,6 +2232,8 @@ ConfigMap. Three invariants follow:
    source*, `pg-backup-meta.restoreSource` still matters: `postgres-restore-point-sync` copies it into
    `s3://…/restore-point.json`, which outranks the repo's `restore-point.json`.
 
+**Restore test:** `scripts/restore-test.sh` restores the newest S3 backup into a throwaway container on a private server, outside the cluster, checks it and deletes it (RUNBOOK 3c). It has archiving switched off, so it cannot write into the live lineage.
+
 **A recovering cluster must not archive into the prefix it restores from.** `barman-cloud-check-wal-archive`
 requires an empty destination; pointed at a prefix that already holds WALs and base backups, the new
 cluster wedges in "Setting up primary". This is the entire reason `backupServerName` is generated

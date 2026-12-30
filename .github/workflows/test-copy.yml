@@ -52,7 +52,7 @@ jobs:
       matrix:
         version: ${{ fromJSON(github.event_name == 'pull_request' && '["after", "before"]' || '["after"]') }}
     name: ${{ matrix.version == 'after' && 'test-copy' || 'test-copy-before' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.58 does not support 26.04 yet
     timeout-minutes: 25
     permissions:
       contents: read

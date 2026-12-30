@@ -105,9 +105,9 @@ hard `timeout 1800` killed `pg_dump` once the DB passed ~100 GB. Both are **fixe
 - **Export still stages the dump to an `emptyDir` (node disk).** Mitigated with a free-space preflight
   (`minFreeStagingGb`), not solved. Proper fix is to stream `pg_dump` straight into `rclone rcat`, which
   needs a single image carrying both binaries (build a small one, or add rclone to the pg image).
-- **Never tested a restore.** The monthly infra-maintenance reminder only checks that
-  `restore-point.json` is recent. Add a real drill: restore the newest dump into a throwaway namespace
-  and run a row-count/sanity check. Nothing above is trustworthy until this passes once.
+- **Never tested a restore.** The test for the S3 backups is written (`scripts/restore-test.sh`,
+  RUNBOOK.md 3c) but has not run against the real backup yet. Nothing above is trustworthy until it
+  passes once. The weekly Storage Box dump still has no restore test.
 - **`postgres.instances: 1` in prod — no HA.** A node loss is a restore, not a failover. Chart default
   is 2; revisit now that the DB is ~111 GB (also raises the disk question below).
 - **Disk pressure.** `/var/lib/postgresql/data` is at 81% (116 G of 150 G) and `storageSize: 40Gi` in
