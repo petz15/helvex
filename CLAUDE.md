@@ -31,6 +31,7 @@ More specific rules live next to the code: [app/services/jobs/CLAUDE.md](app/ser
 
 - **Build what the issue says, nothing extra.** Open product decision (who, what it costs, what users see) → ask, don't guess.
 - **Every acceptance criterion gets a test** that fails without the change. Bug fix: write the failing test first.
+- **Every change users can see** gets a browser check with a picture in `e2e/test_pages.py` ([e2e/README.md](e2e/README.md)). It runs on GitHub, in a temporary copy of the app (check `test-copy`).
 - **New dependency, table, column, setting, env var or job type** only if the issue names it. Reuse what exists first.
 - **`prod_init` stays deployable after every merge.** Users see a feature only when it is complete; until then nothing links to it.
 - **User-visible text** goes in all four files in `frontend/messages/`.

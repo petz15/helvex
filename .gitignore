@@ -45,3 +45,6 @@ scored_known.csv
 # Personal Claude Code settings (machine-specific permissions/paths)
 .claude/settings.local.json
 .terraform/
+
+# Pictures from the browser checks
+e2e/shots/

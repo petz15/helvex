@@ -7,7 +7,7 @@ name: Agent PR watch
 
 on:
   workflow_run:
-    workflows: [CI, Agent PR guard, Agent PR review, Agent task]
+    workflows: [CI, Test copy, Agent PR guard, Agent PR review, Agent task]
     types: [completed]
   schedule:
     - cron: "17 * * * *" # conflicts, and anything that failed without an event

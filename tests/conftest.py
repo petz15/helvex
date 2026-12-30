@@ -32,7 +32,7 @@ _TEST_USER = UserModel(
 # ---------------------------------------------------------------------------
 
 # TEST_DATABASE_URL (e.g. postgresql+psycopg2://...) runs the suite against a real
-# Postgres; used by the nightly .github/workflows/postgres-tests.yml.
+# Postgres; used by .github/workflows/test-copy.yml. The database is emptied: never point it at real data.
 SQLALCHEMY_TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite://")
 
 if SQLALCHEMY_TEST_DATABASE_URL.startswith("sqlite"):
@@ -42,15 +42,31 @@ if SQLALCHEMY_TEST_DATABASE_URL.startswith("sqlite"):
         poolclass=StaticPool,
     )
 else:
-    _engine = create_engine(SQLALCHEMY_TEST_DATABASE_URL)
+    # Many tests use ids of users or companies they never create. SQLite doesn't check that, so
+    # neither does this (session_replication_role turns foreign keys off).
+    _engine = create_engine(
+        SQLALCHEMY_TEST_DATABASE_URL, connect_args={"options": "-c session_replication_role=replica"}
+    )
+    if not (_engine.url.database or "").endswith("_test"):
+        raise RuntimeError("TEST_DATABASE_URL must name a database ending in _test: the tests empty it")
     with _engine.begin() as _conn:
-        _conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
+        _conn.exec_driver_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION vector")
+    Base.metadata.create_all(bind=_engine)
+    # Much faster than TRUNCATE or recreating the tables.
+    _EMPTY_ALL = "".join(f"DELETE FROM {t};" for t in Base.metadata.tables) + (
+        "SELECT setval(seqrelid::regclass, 1, false) FROM pg_sequence"
+    )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
 
 
 @pytest.fixture(autouse=True)
 def setup_db():
-    """Create all tables before each test and drop them afterwards."""
+    """Start each test with empty tables."""
+    if _engine.dialect.name == "postgresql":
+        with _engine.begin() as conn:
+            conn.exec_driver_sql(_EMPTY_ALL)
+        yield
+        return
     Base.metadata.create_all(bind=_engine)
     yield
     Base.metadata.drop_all(bind=_engine)

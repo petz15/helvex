@@ -1,0 +1,219 @@
+name: Test copy
+
+# Starts a temporary copy of the whole app for each PR: a real Postgres with made-up companies,
+# the API and the website. Runs all backend tests on that Postgres, opens the main pages in a
+# browser, and shows the screens that look different in a comment on the PR. See e2e/README.md.
+# Everything here is public, so the copy never gets real data or secrets.
+
+on:
+  push:
+    branches: [prod_init]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: test-copy-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - id: filter
+        uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3
+        with:
+          filters: |
+            app:
+              - 'app/**'
+              - 'alembic/**'
+              - 'frontend/**'
+              - 'e2e/**'
+              - 'tests/**'
+              - 'requirements.backend.txt'
+              - '.github/workflows/test-copy.yml'
+
+  # "before" is the version the PR would be merged into. It only provides pictures to compare
+  # with, so its problems never count against the PR.
+  copy:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(github.event_name == 'pull_request' && '["after", "before"]' || '["after"]') }}
+    name: ${{ matrix.version == 'after' && 'test-copy' || 'test-copy-before' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: helvex_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: test
+      DATABASE_URL: postgresql+psycopg2://test:test@localhost:5432/helvex_e2e
+      # No background jobs and no outside services.
+      DISABLE_JOB_WORKER: "true"
+      GOOGLE_SEARCH_ENABLED: "false"
+      ZEFIX_API_BASE_URL: http://127.0.0.1:9
+      WORLDLINE_API_BASE_URL: http://127.0.0.1:9
+      STRIPE_API_BASE_URL: http://127.0.0.1:9
+      FASTAPI_URL: http://localhost:8000
+      NEXT_TELEMETRY_DISABLED: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # On a PR, HEAD is the merge of the PR into prod_init, and HEAD^1 is prod_init.
+      - name: Switch to the version before the PR
+        if: matrix.version == 'before'
+        run: git checkout -q HEAD^1
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        continue-on-error: ${{ matrix.version == 'before' }}
+        run: |
+          pip install -q -r requirements.backend.txt -r e2e/requirements.txt pytest-asyncio
+          python -m playwright install --with-deps --only-shell chromium
+          npm ci --prefix frontend
+
+      - name: Backend tests on Postgres
+        if: matrix.version == 'after'
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg2://test:test@localhost:5432/helvex_test
+        run: |
+          psql -h localhost -U test helvex_e2e -c "CREATE DATABASE helvex_test"
+          python -m pytest -q
+
+      - name: Create the database with all migrations and add made-up data
+        continue-on-error: ${{ matrix.version == 'before' }}
+        run: |
+          python -m alembic upgrade head
+          python -m e2e.seed
+
+      - name: Build and start the app
+        continue-on-error: ${{ matrix.version == 'before' }}
+        run: |
+          npm run build --prefix frontend
+          cd frontend
+          cp -r .next/static .next/standalone/.next/
+          cp -r public .next/standalone/
+          HOSTNAME=0.0.0.0 PORT=3000 nohup node .next/standalone/server.js > "$RUNNER_TEMP/web.log" 2>&1 &
+          nohup python -m uvicorn app.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          # 401 means that the API is ready and asks for a login.
+          for _ in $(seq 60); do
+            api=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/v1/auth/me || true)
+            web=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/de/login || true)
+            [ "$api $web" = "401 200" ] && exit 0
+            sleep 1
+          done
+          tail -n 60 "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/web.log"
+          echo "::error::The app did not start (API: $api, website: $web)."; exit 1
+
+      - name: Browser checks
+        continue-on-error: ${{ matrix.version == 'before' }}
+        run: |
+          python -m pytest e2e --tb=short -q || {
+            echo "===== errors in the API log ====="
+            grep -A 25 Traceback "$RUNNER_TEMP/api.log" | tail -n 60 || true
+            exit 1
+          }
+
+      - name: Keep the pictures
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screens-${{ matrix.version }}
+          path: e2e/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A job of its own, because it can write to the repository: it runs no code from the PR.
+  show-pictures:
+    needs: copy
+    if: >-
+      !cancelled() && needs.copy.result != 'skipped' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # stores the pictures under refs/screenshots, outside all branches
+      pull-requests: write # the comment
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: screens-*
+          path: ${{ runner.temp }}/screens
+
+      # A picture problem must not hold up the PR, so this step cannot fail the check.
+      - name: Show the pictures on the PR
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          pip install -q "$(grep '^pillow==' e2e/requirements.txt)"
+          screens="$RUNNER_TEMP/screens" out="$RUNNER_TEMP/out" comment="$RUNNER_TEMP/comment.md"
+          mkdir -p "$screens/screens-before" "$screens/screens-after"
+          python e2e/report.py "$screens/screens-before" "$screens/screens-after" "$out" PICTURES > "$comment"
+
+          if [ -n "$(ls "$out")" ]; then
+            cd "$out"
+            git init -q
+            git add -- *.png
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "Screenshots of PR #$PR"
+            gh auth setup-git
+            git push -q "https://github.com/$GITHUB_REPOSITORY" "HEAD:refs/screenshots/pr-$PR-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            sed -i "s#PICTURES/#https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git rev-parse HEAD)/#g" "$comment"
+          fi
+
+          # One comment per PR, updated after every push.
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            -q '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- test-copy -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$comment" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F "body=@$comment" > /dev/null
+          fi
